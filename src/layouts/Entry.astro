@@ -55,9 +55,12 @@ const showUpdated = updated && fmt(updated) !== fmt(date);
 
 // Include section headings through h4 in the table of contents.
 // The auto-generated GFM footnotes heading is .sr-only on the page, so listing it
-// would send a reader to a heading they cannot see.
-const toc: Heading[] = headings
-  .filter((h) => h.depth >= 2 && h.depth <= 4 && h.slug !== 'footnote-label')
+// would send a reader to a heading they cannot see. Headings written inside a
+// footnote (e.g. the #### steps in efficient-llm's matrix-rank footnote) come
+// after it in document order, so everything from that heading on is dropped.
+const footnoteStart = headings.findIndex((h) => h.slug === 'footnote-label');
+const toc: Heading[] = (footnoteStart === -1 ? headings : headings.slice(0, footnoteStart))
+  .filter((h) => h.depth >= 2 && h.depth <= 4)
   .map((h) => ({ ...h }));
 
 // Entry.astro renders the bibliography itself, so it never reaches `headings`.

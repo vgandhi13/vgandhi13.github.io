@@ -2,7 +2,7 @@
 title: Reinforcement Learning for Large Language Models
 description: Notes on RL methods for training LLMs, including GRPO, the critic-free policy gradient method behind recent reasoning models.
 date: 2026-07-30
-updated: 2026-11-21
+updated: 2026-11-29
 bibliography:
   - id: r1zero-critical
     authors: Zichen Liu et al.
@@ -16,13 +16,6 @@ bibliography:
     source: "arXiv preprint arXiv:2504.04022"
     year: 2025
     url: https://arxiv.org/abs/2504.04022
-  - id: rlvr-capacity
-    authors: Yang Yue et al.
-    title: "Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?"
-    sourcePrefix: in
-    source: Advances in Neural Information Processing Systems (NeurIPS)
-    year: 2025
-    url: https://arxiv.org/abs/2504.13837
   - id: lima
     authors: Chunting Zhou et al.
     title: "LIMA: Less Is More for Alignment"
@@ -30,6 +23,13 @@ bibliography:
     source: Advances in Neural Information Processing Systems (NeurIPS)
     year: 2023
     url: https://arxiv.org/abs/2305.11206
+  - id: rlvr-capacity
+    authors: Yang Yue et al.
+    title: "Does Reinforcement Learning Really Incentivize Reasoning Capacity in LLMs Beyond the Base Model?"
+    sourcePrefix: in
+    source: Advances in Neural Information Processing Systems (NeurIPS)
+    year: 2025
+    url: https://arxiv.org/abs/2504.13837
   - id: demystifying-rl
     authors: Donovan Clay et al.
     title: Demystifying Reinforcement Learning Post-Training of Language Models
@@ -1827,11 +1827,6 @@ demonstrating learning rather than mere memorization of a process from the train
 More detail on all of this is in the Hugging Face LLM course's
 <a href="https://huggingface.co/learn/llm-course/en/chapter12/3#the-breakthrough-aha-moment">chapter on the breakthrough aha moment</a>.
 
-DeepSeek-R1 is the flagship model, the one with the best performance. The difference compared to
-DeepSeek-R1-Zero is that they alternated instruction fine-tuning, RLVR, and RLHF. The paper
-demonstrated clearly that supervised fine-tuning followed by reinforcement learning outperforms
-RL alone.
-
 The fundamental claim behind DeepSeek-R1 and R1-Zero is that RLVR explicitly induces reasoning
 capabilities. However, recent findings suggest that reasoning behaviors, including the "Aha
 moment" described above, might already be present in base models because of pre-training on
@@ -1843,47 +1838,14 @@ and self-correction emerge progressively throughout pre-training, across various
 model sizes.[[2]](#ref-reflection) Both further complicate attributing reasoning
 capabilities solely to RL.
 
-A broader evaluation of RLVR reaches the same conclusion by looking beyond pass@1, comparing
-base and RLVR-trained models across model families, RL algorithms, and math, coding, and
-visual-reasoning benchmarks.[[3]](#ref-rlvr-capacity)
-RLVR models usually do better on pass@1, meaning they are more likely to produce a correct solution
-on the first attempt. But pass@k counts a problem as solved if any of $k$ sampled answers is
-correct; at large values of $k$, commonly 128–1024, base models often solve more distinct problems
-than their RLVR counterparts. The authors argue that current RLVR therefore improves sampling
-efficiency by shifting probability toward rewarded reasoning paths that the base model could
-already produce, rather than teaching fundamentally new reasoning patterns. Off-policy
-distillation is different: supervised fine-tuning on trajectories from a stronger teacher can
-transfer patterns outside the student's original reasoning distribution and expand what it can
-solve.
-
-<figure class="narrow">
-  <img src="/images/notes/rlvr-reasoning-capacity.png" alt="Search trees for two problems compare a base model with an RLVR model. RLVR makes a correct path more likely for Problem A but suppresses the correct path for Problem B." loading="lazy" width="1270" height="584" />
-  <figcaption>How current RLVR changes reasoning, illustrated by repeatedly sampling each model. Black branches represent likely paths, grey branches represent unlikely paths, and green marks correct answers with positive rewards. In Problem A, RLVR concentrates probability on an existing correct path, making sampling more efficient. In Problem B, it suppresses a correct path available to the base model, narrowing the range of problems it can solve. The authors’ interpretation is that RLVR draws on reasoning paths already present in the base model. Caption adapted from Figure 1 (left), <a href="https://arxiv.org/pdf/2504.13837#page=2">Yue et al. (2025)</a>.</figcaption>
-</figure>
-
 Zhou et al. (2023) call this broader view the **Superficial Alignment Hypothesis** in
-*LIMA: Less Is More for Alignment*.[[4]](#ref-lima) The hypothesis says that knowledge and
+*LIMA: Less Is More for Alignment*.[[3]](#ref-lima) The hypothesis says that knowledge and
 capabilities are learned primarily during pre-training, while alignment mostly teaches the model
 which behaviors and response formats to produce. LIMA fine-tunes a 65B LLaMA model on only
 1,000 carefully curated examples, without reinforcement learning or human preference modeling,
 and finds that this small dataset is sufficient to teach strong instruction following and
-response formatting. From this perspective, RLVR's pass@1 gain is an
+response formatting. From this perspective, RLVR's accuracy gain is an
 alignment effect: it makes an existing correct reasoning path more likely to appear.
-
-With a sparse reward (0 or 1 at the end of the answer), the base model must already be able to
-sample the correct behavior that RLVR amplifies. If a correct answer is never sampled, the
-task reward is always zero and provides no signal for learning a correct solution. However,
-models that fail to learn with sparse rewards can learn the same task with denser ones, such
-as a Process Reward Model (PRM) that gives partial credit for correct reasoning steps.
-In a controlled experiment on a single hard AIME problem, Clay et al. (2026) found that the
-same starting model, Qwen2.5-7B-Instruct, reached 10.2% accuracy after training with sparse
-rewards versus 92.2% with dense PRM rewards.[[5]](#ref-demystifying-rl) This shows that RL can
-teach new behaviors when intermediate feedback guides exploration toward solutions that were
-unlikely under the starting model.
-
-Distillation can also expand the model's reasoning boundary by
-directly supplying new chain-of-thought patterns, and pre-training on data that contains such
-patterns may do the same before post-training begins.
 
 ## Issues with RL for LLMs
 
@@ -1929,7 +1891,7 @@ So we are not only sharpening the distributions and making answers less diverse.
   <figcaption>Competing objectives can strengthen one behaviour while suppressing others. Source: bycloud, <a href="https://www.youtube.com/watch?v=w-VsGPEivyU&amp;t=141s">On-Policy Distillation: LLM's Post-Training Meta of 2026</a>.</figcaption>
 </figure>
 
-### 2. Policy entropy collapse
+### 2. RL reducing correct trajectories as well
 
 Reinforcement learning improves a policy by exploring alternatives, but every reward also
 concentrates probability on what already worked. If that concentration goes too far, exploration
@@ -1966,6 +1928,24 @@ exploration is gone there is nothing left to discover.
 The reward curve rises for a while and then goes flat, not because the model solved the task but
 because it stopped trying anything new.
 
+A broader evaluation of RLVR finds a similar narrowing by looking beyond pass@1, comparing
+base and RLVR-trained models across model families, RL algorithms, and math, coding, and
+visual-reasoning benchmarks.[[4]](#ref-rlvr-capacity)
+RLVR models usually do better on pass@1, meaning they are more likely to produce a correct solution
+on the first attempt. But pass@k counts a problem as solved if any of $k$ sampled answers is
+correct; at large values of $k$, commonly 128–1024, base models often solve more distinct problems
+than their RLVR counterparts. The authors argue that current RLVR therefore improves sampling
+efficiency by shifting probability toward rewarded reasoning paths that the base model could
+already produce, rather than teaching fundamentally new reasoning patterns. Off-policy
+distillation is different: supervised fine-tuning on trajectories from a stronger teacher can
+transfer patterns outside the student's original reasoning distribution and expand what it can
+solve.
+
+<figure class="narrow">
+  <img src="/images/notes/rlvr-reasoning-capacity.png" alt="Search trees for two problems compare a base model with an RLVR model. RLVR makes a correct path more likely for Problem A but suppresses the correct path for Problem B." loading="lazy" width="1270" height="584" />
+  <figcaption>How current RLVR changes reasoning, illustrated by repeatedly sampling each model. Black branches represent likely paths, grey branches represent unlikely paths, and green marks correct answers with positive rewards. In Problem A, RLVR concentrates probability on an existing correct path, making sampling more efficient. In Problem B, it suppresses a correct path available to the base model, narrowing the range of problems it can solve. The authors’ interpretation is that RLVR draws on reasoning paths already present in the base model. Caption adapted from Figure 1 (left), <a href="https://arxiv.org/pdf/2504.13837#page=2">Yue et al. (2025)</a>.</figcaption>
+</figure>
+
 ### 3. Objective bias from the normalization terms
 
 The bias here is not in the data, it is sitting inside the objective itself. The clean objective
@@ -2000,7 +1980,22 @@ disagrees, get weighted down relative to those.
 The fix from the Dr. GRPO[[1]](#ref-r1zero-critical) work is to recognize these as objective biases, properties of the loss
 itself rather than bugs in the data, and simply drop both normalization terms.
 
-TODO: more issues to come.
+### 4. Sparsity of reward
+
+With a sparse reward (0 or 1 at the end of the answer), the base model must already be able to
+sample the correct behavior that RLVR amplifies. If a correct answer is never sampled, the
+task reward is always zero and provides no signal for learning a correct solution. However,
+models that fail to learn with sparse rewards can learn the same task with denser ones, such
+as a Process Reward Model (PRM) that gives partial credit for correct reasoning steps.
+In a controlled experiment on a single hard AIME problem, Clay et al. (2026) found that the
+same starting model, Qwen2.5-7B-Instruct, reached 10.2% accuracy after training with sparse
+rewards versus 92.2% with dense PRM rewards.[[5]](#ref-demystifying-rl) This shows that RL can
+teach new behaviors when intermediate feedback guides exploration toward solutions that were
+unlikely under the starting model.
+
+Distillation can also expand the model's reasoning boundary by
+directly supplying new chain-of-thought patterns, and pre-training on data that contains such
+patterns may do the same before post-training begins.
 
 ## GRPO vs GSPO
 

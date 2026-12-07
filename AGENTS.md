@@ -323,6 +323,8 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   `prefers-reduced-motion` drops both the animation and the now-pointless pause button. Keep
   colours on theme tokens (or locally-defined `--gd-*` vars with a
   `:root[data-theme='dark']` override) so it works in both themes. Styles live in the note, not
+- **Perplexity walkthrough** in `entropy-cross-entropy-and-kl-divergence.md`: the `.ppl-demo` widget reveals each token's p and −ln p, then the average (0.779) and PPL = e^0.779 ≈ 2.18. It replaced a GIF clipped from an a16z video, which is credited in the caption. If you change a probability, recompute the −ln p values, the 9.35 sum, the average, and the result.
+
   Base.astro, so a one-off widget's CSS doesn't load on every page.
 
 - **LoRA rank explorer** in `efficient-llm.md`: the inline `.lora-rank-demo` widget compares one illustrative attention or FFN projection at a time. Keep A shaped `r × input`, B shaped `output × r`, and parameter count `r(input + output)`. Its SVG shapes are schematic; controls stay hidden without JS, with a static rank-8 example visible.
@@ -340,7 +342,8 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   a hidden pane is still a previous sibling. Check every tab, not just the first.
 
 - **Table of contents** (`Entry.astro`): built from Astro's `render()` headings, listing h2,
-  h3, and h4 with progressively deeper indentation, filtering `footnote-label`, and appending the separately rendered bibliography.
+  h3, and h4 with progressively deeper indentation, dropping `footnote-label` and every heading
+  after it (headings written inside a footnote would otherwise leak into the TOC), and appending the separately rendered bibliography.
   Fewer than three entries means no TOC. One `<details id="entry-toc">` is a working disclosure
   without JS; JS sets `open` and `.is-rail` at `min-width: 1320px` to match the CSS breakpoint.
   On narrower screens it collapses after clicking a link. Keep both breakpoint values in sync.

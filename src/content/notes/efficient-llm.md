@@ -2,7 +2,7 @@
 title: Efficient LLMs
 description: "How LoRA adapts large language models with small low-rank updates, and the matrix shapes and ranks behind it."
 date: 2026-11-07
-updated: 2026-11-16
+updated: 2026-12-06
 bibliography:
   - id: lora
     authors: Edward J. Hu et al.
@@ -10,6 +10,43 @@ bibliography:
     source: arXiv preprint
     year: 2021
     url: https://arxiv.org/abs/2106.09685
+  - id: lora-learns-less
+    authors: Dan Biderman et al.
+    title: "LoRA Learns Less and Forgets Less"
+    source: arXiv preprint
+    year: 2024
+    url: https://arxiv.org/abs/2405.09673
+  - id: lora-without-regret
+    authors: John Schulman and Thinking Machines Lab
+    title: "LoRA Without Regret"
+    source: "Thinking Machines Lab: Connectionism"
+    year: 2025
+    url: https://thinkingmachines.ai/blog/lora/
+  - id: morris-memorize
+    authors: John X. Morris et al.
+    title: "How Much Do Language Models Memorize?"
+    source: arXiv preprint
+    year: 2025
+    url: https://arxiv.org/abs/2505.24832
+  - id: physics-lm-3-3
+    authors: Zeyuan Allen-Zhu and Yuanzhi Li
+    title: "Physics of Language Models: Part 3.3, Knowledge Capacity Scaling Laws"
+    source: arXiv preprint
+    year: 2024
+    url: https://arxiv.org/abs/2404.05405
+  - id: nichani-factual-recall
+    authors: Eshaan Nichani, Jason D. Lee, and Alberto Bietti
+    title: "Understanding Factual Recall in Transformers via Associative Memories"
+    sourcePrefix: in
+    source: ICLR
+    year: 2025
+    url: https://arxiv.org/abs/2412.06538
+  - id: rslora
+    authors: Damjan Kalajdzievski
+    title: "A Rank Stabilization Scaling Factor for Fine-Tuning with LoRA"
+    source: arXiv preprint
+    year: 2023
+    url: https://arxiv.org/abs/2312.03732
 ---
 
 ## LoRA (Low-Rank Adaptation)
@@ -495,6 +532,106 @@ Visualization inspired by <a href="https://www.tensortonic.com/llm-internals/lor
     demo.querySelector('.lora-rank-controls').hidden = false;
   })();
 </script>
+
+In practice, the LoRA output is scaled before it is added:
+
+$$
+\boxed{y = Wx + \frac{\alpha}{r} BAx}
+$$
+
+- $r$: the rank, the inner width of $A$ and $B$
+- $\alpha$: a fixed constant chosen before training
+- $\frac{\alpha}{r}$: the multiplier applied to the LoRA correction
+
+### LoRA Compared to Full Fine-Tuning
+
+Researchers at Databricks and Columbia compared LoRA with full fine-tuning on math and programming tasks. [[2]](#ref-lora-learns-less) They found that LoRA with small adapters learns less: it struggles to match full fine-tuning when the model must absorb a lot of new domain knowledge. With a high rank, however, LoRA can match full fine-tuning. They tested ranks 16, 64, and 256 on Llama-2-7B.
+
+For coding instruction fine-tuning on Magicoder-Evol-Instruct-110K:
+
+<figure class="narrow">
+  <svg viewBox="0 0 560 300" role="img" aria-labelledby="lora-vs-full-title lora-vs-full-desc" xmlns="http://www.w3.org/2000/svg" style="font-family: inherit;">
+    <title id="lora-vs-full-title">HumanEval accuracy for LoRA ranks and full fine-tuning</title>
+    <desc id="lora-vs-full-desc">Bar chart of HumanEval pass@1 accuracy. LoRA rank 16: 35.8 percent. Rank 64: 41.7 percent. Rank 256: 49.8 percent. Full fine-tuning: 49.7 percent.</desc>
+    <g stroke-width="1" style="stroke: var(--border);">
+      <line x1="70" y1="30" x2="540" y2="30" /><line x1="70" y1="103.3" x2="540" y2="103.3" /><line x1="70" y1="176.7" x2="540" y2="176.7" />
+    </g>
+    <line x1="70" y1="250" x2="540" y2="250" stroke-width="1.5" style="stroke: var(--text-muted);" />
+    <g text-anchor="end" style="fill: var(--text-muted); font-size: 14px;">
+      <text x="60" y="35">60%</text><text x="60" y="108">40%</text><text x="60" y="182">20%</text><text x="60" y="255">0%</text>
+    </g>
+    <g stroke-width="2">
+      <rect x="95" y="118.7" width="70" height="131.3" rx="4" style="fill: var(--diagram-blue); stroke: var(--diagram-blue-border);" />
+      <rect x="210" y="97.1" width="70" height="152.9" rx="4" style="fill: var(--diagram-blue); stroke: var(--diagram-blue-border);" />
+      <rect x="325" y="67.4" width="70" height="182.6" rx="4" style="fill: var(--diagram-blue); stroke: var(--diagram-blue-border);" />
+      <rect x="440" y="67.8" width="70" height="182.2" rx="4" style="fill: var(--diagram-green); stroke: var(--diagram-green-border);" />
+    </g>
+    <g text-anchor="middle" style="fill: var(--heading); font-size: 16px;">
+      <text x="130" y="110">35.8%</text><text x="245" y="88">41.7%</text><text x="360" y="58">49.8%</text><text x="475" y="58">49.7%</text>
+      <text x="130" y="274">LoRA r=16</text><text x="245" y="274">LoRA r=64</text><text x="360" y="274">LoRA r=256</text><text x="475" y="274">Full FT</text>
+    </g>
+  </svg>
+  <figcaption>HumanEval pass@1 for Llama-2-7B after coding instruction fine-tuning. LoRA is shown at 4 epochs and full fine-tuning at 8 epochs, the best epoch for each. Source: <a href="https://arxiv.org/html/2405.09673v2">Biderman et al., Table S5</a>.</figcaption>
+</figure>
+
+The same study found that LoRA forgets less. While learning the new task, it better preserves the pretrained model's existing capabilities than full fine-tuning does. [[2]](#ref-lora-learns-less) This is likely because LoRA's limited degrees of freedom act somewhat like a regularizer, restricting how much the model can change. It is an observed tendency, though, not a guarantee that LoRA updates always stay small.
+
+How much capacity LoRA needs also depends on the training method: supervised fine-tuning needs a fair amount, while reinforcement learning needs very little. [[3]](#ref-lora-without-regret)
+
+#### SFT
+
+In supervised fine-tuning, the model receives information through every target token. According to LoRA Without Regret: [[3]](#ref-lora-without-regret)
+
+| SFT dataset size | LoRA compared with full fine-tuning |
+| --- | --- |
+| Small to medium | Can match full fine-tuning |
+| Very large | Capacity becomes a limitation |
+
+#### RL
+
+In reinforcement learning, the model generates its own response and receives a much smaller feedback signal about its quality. In one of their RL experiments: [[3]](#ref-lora-without-regret)
+
+- 10,000 math problems.
+- 32 sampled responses per problem.
+- About 320,000 bits of feedback, assuming one bit per response.
+- Rank-1 LoRA on Llama-3.1-8B already has about 3 million trainable parameters.
+
+This is their information-theoretic explanation for why even low capacity can be sufficient for certain RL tasks.
+
+### How to Set Hyperparameters for LoRA
+
+#### Rank
+
+A higher rank gives the update more independent directions, but it also trains more parameters. The explorer above shows that cost: parameters grow linearly with $r$.
+
+Small ranks often work well. In the original paper, ranks as low as 1 to 8 were competitive with much larger ranks when adapting GPT-3's query and value projections. [[1]](#ref-lora) A larger rank is more likely to help when the new task is very different from what the model learned in pretraining, or when there is a lot of training data.
+
+Prior work has estimated that the capacity of full Transformer training scales linearly with parameter count. [[4]](#ref-morris-memorize) [[5]](#ref-physics-lm-3-3) [[6]](#ref-nichani-factual-recall) In simple terms:
+
+- Double the parameters, and the learning capacity roughly doubles.
+- Triple the parameters, and the capacity roughly triples, and so on.
+
+LoRA works differently. You might expect that doubling the rank doubles the learning capacity, but that is not what happens. After a certain point, adding rank has diminishing returns: capacity rises quickly at first and then gradually flattens.
+
+This is because rank controls the number of independent directions in which the weights can change, and not all directions are equally valuable. Some directions in weight space are more useful than others. Full training shows roughly linear capacity scaling because every parameter can be adjusted independently across the entire weight space. LoRA constrains the update to a low-rank matrix. Lower ranks capture the most influential directions, while additional ranks capture increasingly less influential ones, so each extra parameter adds less. Full training can still show diminishing returns, but not from this rank-induced mechanism.
+
+A common starting point for SFT is $r = 8$ or $r = 16$. Increase it if the adapter seems to underfit, and lower it if memory is tight. For RL training, rank 1 can be enough. [[3]](#ref-lora-without-regret)
+
+#### Alpha
+
+Alpha exists so the size of the update does not depend too much on the rank. Dividing by $r$ keeps the scale of $BAx$ roughly stable when the rank changes. Without it, a larger rank would usually also mean a larger update, so the learning rate would need retuning every time.
+
+With the Adam optimizer, changing alpha has an effect similar to changing the learning rate. The original authors therefore set $\alpha$ equal to the first rank they tried and did not tune it further. [[1]](#ref-lora) Common conventions are:
+
+| Convention | Multiplier $\frac{\alpha}{r}$ |
+| --- | --- |
+| $\alpha = r$ | 1 |
+| $\alpha = 2r$ | 2 |
+| Fixed $\alpha$ (e.g. 16) while $r$ changes | Shrinks as $r$ grows |
+
+The last convention has a catch. At high ranks, $\frac{\alpha}{r}$ becomes small enough that the adapter learns slowly. Rank-stabilized LoRA (rsLoRA) divides by $\sqrt{r}$ instead of $r$, which keeps learning stable as the rank grows. [[7]](#ref-rslora)
+
+A practical recipe: pick a rank, set $\alpha = r$ or $\alpha = 2r$, then tune the learning rate rather than alpha.
 
 [^matrix-rank]: The numbers in the blue $2 \times 2$ grids at the top are the entries of the matrices that control how the shapes below are transformed.
 

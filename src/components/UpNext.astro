@@ -9,6 +9,7 @@
 // A topic usually collects reading from more than one place, so `refs` takes a list;
 // `ref`/`refLabel` stay as the shorthand for the single-source case, and normalise into
 // the same list below rather than being a second code path in the template.
+// Use subtopics to group planned reading under a broader note.
 // Delete a topic when its note or post ships, or it will sit here duplicating the entry
 // now at the top of the list above.
 interface PlannedRef {
@@ -23,8 +24,10 @@ interface PlannedItem {
   refs?: PlannedRef[];
 }
 
+type PlannedTopic = PlannedItem & { subtopics?: PlannedItem[] };
+
 interface Props {
-  items: (string | PlannedItem)[];
+  items: (string | PlannedTopic)[];
 }
 
 const { items } = Astro.props;
@@ -37,14 +40,19 @@ const hostLabel = (url: string) => {
   }
 };
 
+const withRefs = ({ topic, ref, refLabel, refs }: PlannedItem) => ({
+  topic,
+  refs: [...(ref ? [{ url: ref, label: refLabel }] : []), ...(refs ?? [])].map((r) => ({
+    url: r.url,
+    label: r.label ?? hostLabel(r.url),
+  })),
+});
+
 const entries = items
-  .map((item) => (typeof item === 'string' ? { topic: item } : item))
-  .map(({ topic, ref, refLabel, refs }) => ({
-    topic,
-    refs: [...(ref ? [{ url: ref, label: refLabel }] : []), ...(refs ?? [])].map((r) => ({
-      url: r.url,
-      label: r.label ?? hostLabel(r.url),
-    })),
+  .map((item): PlannedTopic => (typeof item === 'string' ? { topic: item } : item))
+  .map((item) => ({
+    ...withRefs(item),
+    subtopics: item.subtopics?.map(withRefs) ?? [],
   }));
 ---
 
@@ -52,12 +60,24 @@ const entries = items
   <section class="up-next">
     <h2>Up next</h2>
     <ul>
-      {entries.map(({ topic, refs }) => (
+      {entries.map(({ topic, refs, subtopics }) => (
         <li>
           {topic}
           {refs.map((r) => (
             <a class="up-next-ref" href={r.url} target="_blank" rel="noopener">{r.label}</a>
           ))}
+          {subtopics.length > 0 && (
+            <ul class="up-next-subtopics">
+              {subtopics.map(({ topic, refs }) => (
+                <li>
+                  {topic}
+                  {refs.map((r) => (
+                    <a class="up-next-ref" href={r.url} target="_blank" rel="noopener">{r.label}</a>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
         </li>
       ))}
     </ul>
@@ -94,11 +114,20 @@ const entries = items
     color: var(--text-muted);
   }
 
-  .up-next li::before {
+  .up-next > ul > li::before {
     content: '○';
     position: absolute;
     left: 0;
     font-size: 0.8em;
+  }
+
+  .up-next .up-next-subtopics {
+    margin-left: 1.1rem;
+    list-style: disc;
+  }
+
+  .up-next-subtopics li {
+    padding-left: 0;
   }
 
   /* smaller than the topic it hangs off, so the row still reads as "topic, not written

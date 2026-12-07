@@ -2,7 +2,7 @@
 title: Scaling RL for LLMs
 description: "Why synchronous RL leaves GPUs idle, and how asynchronous Pipeline RL fixes it with in-flight weight updates and per-token importance ratios."
 date: 2026-07-29
-updated: 2026-11-21
+updated: 2026-11-25
 ---
 
 ## Synchronous RL
@@ -191,3 +191,5 @@ TODO: write this section using:
 ## To read
 
 - [Anatomy of verl, the RL post-training framework I lived in](https://reinforcedknowledge.com/posts/verl-retrospective/), Reinforced Knowledge.
+- [MAI-Thinking-1: Building a Hill-Climbing Machine (PDF)](https://microsoft.ai/wp-content/uploads/2026/06/main_20260602_2.pdf), Microsoft AI. Describes Rocket, MAI's asynchronous RL infrastructure.
+- [Is Frontier Asynchronous RL Solved?](https://luk-huang.github.io/personal-website/blog/is-frontier-asynchronous-rl-solved.html), Luke J. Huang. Surveys policy lag, numerical mismatch between training and inference, and how teams try to stabilize asynchronous RL.

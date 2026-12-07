@@ -1,8 +1,8 @@
 ---
 title: LLM Pre-training
-description: "How language models learn next-token prediction: the chain rule, why we optimize log-likelihood instead of raw probability, and the resulting cross-entropy loss."
+description: "How language models learn next-token prediction: the chain rule, why we optimize log-likelihood instead of raw probability, the resulting cross-entropy loss, and perplexity."
 date: 2026-07-11
-updated: 2026-10-16
+updated: 2026-12-04
 ---
 
 Pretraining teaches the model what the world and language look like.
@@ -86,6 +86,33 @@ Suppose the true next token is "cat":
 
 - **Good prediction**: the model says cat: 0.99. Loss contribution: $-\log(0.99) \approx 0.01$, a tiny penalty.
 - **Decent prediction**: the model says cat: 0.6. Loss: $-\log(0.6) \approx 0.51$, a bigger penalty.
+
+## Perplexity
+
+Perplexity measures how well a language model predicts the next token. Starting from the summed loss above, divide by the number of predicted tokens $T$ to get the average cross-entropy loss:
+
+$$
+\bar{L} = \frac{L}{T} = -\frac{1}{T}\sum_{t=1}^{T}\log p_\theta(x_t \mid x_{<t})
+$$
+
+With natural logarithms, perplexity is
+
+$$
+\operatorname{PPL} = \exp(\bar{L}), \qquad \log \operatorname{PPL} = \bar{L}.
+$$
+
+Lower perplexity means the model assigns higher probability to the observed tokens. If it assigns probability $1/k$ to every correct next token, its perplexity is $k$. Perfect predictions give perplexity $1$, the minimum possible value. Log perplexity can be below $1$, since it is the loss before exponentiation.
+
+During pretraining, we typically track this metric on held-out text to measure generalization. Comparisons need the same evaluation data, tokenizer, and context protocol. Perplexity can also be measured after SFT or RL, so it does not identify the training stage by itself.
+
+<figure>
+  <img src="/images/notes/foundation-model-log-perplexity.jpg" alt="Chart titled Log Perplexity of Foundation Models, showing a claimed historical decline and optimistic and pessimistic forecasts tied to increasingly ambitious capabilities." width="800" loading="lazy">
+  <figcaption>Source: <a href="https://lnkd.in/p/eCuY9MyU">Chenyang Zhao's LinkedIn post</a>. The chart plots log perplexity, not perplexity. Its capability thresholds and forecasts are speculative; the post does not specify the evaluation dataset, tokenizer, or measurement protocol.</figcaption>
+</figure>
+
+The chart illustrates a narrative about falling loss, rather than an established mapping from loss to capabilities. A particular log perplexity does not by itself establish that a model can prove a theorem or make a scientific discovery.
+
+Ravid Shwartz-Ziv made a related point sarcastically in a [LinkedIn post](https://lnkd.in/p/e7pHYGzx). After OpenAI, Anthropic also released its perplexity history, and he celebrated that two curves, on different scales and measured on different data, both go down. Without a shared evaluation set, tokenizer, and protocol, perplexity curves from two labs cannot be compared with each other.
 
 ## TODO
 
