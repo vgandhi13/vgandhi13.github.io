@@ -18,14 +18,30 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   const passkeyRegister = root.querySelector('[data-passkey-register]');
   const passkeyStatus = root.querySelector('[data-passkey-status]');
   const passkeysAvailable = root.dataset.passkeys === 'true' && Boolean(globalThis.PublicKeyCredential) && isSecureContext;
+  const devSessionKey = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)
+    ? `collections-dev-session:${root.dataset.supabaseUrl}` : null;
+  const readDevSession = () => {
+    if (!devSessionKey) return null;
+    try { return JSON.parse(sessionStorage.getItem(devSessionKey)); } catch { return null; }
+  };
+  const saveDevSession = session => {
+    if (!devSessionKey) return;
+    try {
+      if (session) {
+        const { access_token, refresh_token } = session;
+        sessionStorage.setItem(devSessionKey, JSON.stringify({ access_token, refresh_token }));
+      } else sessionStorage.removeItem(devSessionKey);
+    } catch { /* Sign-in still works if storage is unavailable. */ }
+  };
   if (passkeySignIn) passkeySignIn.hidden = !passkeysAvailable;
   let activeClient;
   let pendingController;
   let registerController;
   let stopWatching;
+  let stopSavingSession;
   let renderedContent;
-  const releaseClient = client => {
-    if (client) void import('./supabase-collections.js').then(({ closeCollectionsClient }) => closeCollectionsClient(client)).catch(() => {});
+  const releaseClient = (client, options) => {
+    if (client) void import('./supabase-collections.js').then(({ closeCollectionsClient }) => closeCollectionsClient(client, options)).catch(() => {});
   };
   const error = dialog.querySelector('.collection-unlock-error');
   const submit = form.querySelector('[type="submit"]');
@@ -77,9 +93,10 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   const hashEntry = () => {
     try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
   };
+  const isPsychologyHash = entry => entry === 'psychology' || entry === 'cognitive-science';
   const hashPanel = () => {
     const entry = hashEntry();
-    const hash = entry === 'cognitive-science' ? 'psychology' :
+    const hash = isPsychologyHash(entry) ? 'concepts' :
       entry === 'communication' ? 'learnings' :
       entry === 'proverbs' ? 'thoughts' :
       entry === 'history' || entry === 'inspiration' ? 'stories' : entry;
@@ -92,6 +109,9 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   };
   const jumpToEntry = () => {
     const collectionHash = hashEntry();
+    if (isPsychologyHash(collectionHash)) {
+      root.querySelector('#concepts-content .learning-filter[data-learning-tag="Psychology"][aria-pressed="false"]')?.click();
+    }
     if (collectionHash === 'history' || collectionHash === 'inspiration') {
       const filter = collectionHash === 'history' ? 'History' : 'Inspiration';
       root.querySelector(`#stories-content [data-learning-tag="${filter}"]`)?.click();
@@ -111,7 +131,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   };
   openHashPanel();
 
-  // Only authorized content is mounted. Relocking clears it and the in-memory session.
+  // Only authorized content is mounted. Relocking also clears any saved dev session.
   const clearError = () => {
     error.hidden = true;
     error.textContent = '';
@@ -127,9 +147,12 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     if (passkeySignIn) passkeySignIn.disabled = busy;
     submit.textContent = busy ? 'Signing in…' : 'Sign in';
   };
-  const clearPrivate = () => {
+  const clearPrivate = ({ keepDevSession = false } = {}) => {
     stopWatching?.();
     stopWatching = undefined;
+    stopSavingSession?.();
+    stopSavingSession = undefined;
+    if (!keepDevSession) saveDevSession(null);
     renderedContent = undefined;
     document.dispatchEvent(new Event('collections:lock'));
     registerController?.abort();
@@ -200,7 +223,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     const signatures = {
       'philosophy-content': [content.philosophy, content.philosophyNotes, content.philosophyCategories],
       'first-principles-content': content.firstPrinciples,
-      ...Object.fromEntries(['ideas', 'stories', 'psychology', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => [key + '-content', [
+      ...Object.fromEntries(['ideas', 'stories', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => [key + '-content', [
         key === 'stories' ? [content.history, content.inspiration] : content[key],
         content.descriptions?.[key],
         key === 'thoughts' ? content.thoughtCategoryDescriptions : null,
@@ -229,7 +252,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
         })),
       ];
       const renderContent = { ...content, stories };
-      const otherCollections = ['ideas', 'stories', 'psychology', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => {
+      const otherCollections = ['ideas', 'stories', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => {
         const fragment = key === 'stories' ? renderTaggedEntries(renderContent[key], ['History', 'Inspiration', 'Entrepreneurship', 'AI'], 'stories', { multiple: false }) :
           key === 'learnings' ? renderLearnings(renderContent[key] ?? [], content.learningCategories ?? []) :
           key === 'thoughts' ? renderTaggedEntries(renderContent[key] ?? [], content.thoughtCategories ?? [], 'thoughts', { multiple: false, descriptions: content.thoughtCategoryDescriptions ?? {} }) :
@@ -287,12 +310,13 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       throw failure;
     }
   };
-  const signIn = async (method = 'password') => {
+  const signIn = async (method = 'password', savedSession) => {
     if (unlocking) return;
     const request = ++attempt;
     const controller = new AbortController();
     pendingController = controller;
     let candidate;
+    let keepDevSession = false;
     let stage = 'code';
     const passphrase = password.value;
     const address = email?.value.trim();
@@ -303,17 +327,20 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       const { createCollectionsClient, loadCollections, watchCollections } = await import('./supabase-collections.js');
       if (controller.signal.aborted) return;
       stage = 'sign-in';
-      candidate = createCollectionsClient(root.dataset.supabaseUrl, root.dataset.supabaseKey);
-      const { error: authError } = method === 'passkey' ?
+      candidate = createCollectionsClient(root.dataset.supabaseUrl, root.dataset.supabaseKey, { autoRefreshToken: Boolean(devSessionKey) });
+      const { data, error: authError } = savedSession ? await candidate.auth.setSession(savedSession) : method === 'passkey' ?
         await candidate.auth.signInWithPasskey({ options: { signal: controller.signal } }) :
         await candidate.auth.signInWithPassword({ email: address, password: passphrase });
       if (authError) throw authError;
       controller.signal.throwIfAborted();
+      // A restore may rotate the refresh token before the private data request.
+      if (savedSession && data.session) saveDevSession(data.session);
       stage = 'data';
       const content = await loadCollections(candidate, controller.signal);
       if (request !== attempt || !dialog.open) return;
       stage = 'display';
       mountContent(content);
+      if (data.session) saveDevSession(data.session);
       activeClient = candidate;
       candidate = undefined;
       unlocked = true;
@@ -331,6 +358,12 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       select(target?.dataset.locked === 'true' ? target.id : 'panel-ideas', true);
       jumpToEntry();
       const client = activeClient;
+      if (devSessionKey) {
+        const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+          if (activeClient === client && session && ['INITIAL_SESSION', 'TOKEN_REFRESHED'].includes(event)) saveDevSession(session);
+        });
+        stopSavingSession = () => subscription.unsubscribe();
+      }
       stopWatching = watchCollections(client, fresh => {
         if (!unlocked || activeClient !== client) return;
         mountContent(fresh);
@@ -340,7 +373,19 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       });
     } catch (failure) {
       if (request !== attempt || !dialog.open) return;
-      clearPrivate();
+      const rejected = [401, 403].includes(failure.status) || [
+        'bad_jwt', 'invalid_jwt', 'session_not_found', 'session_expired', 'refresh_token_not_found',
+        'refresh_token_already_used', 'PGRST301', 'PGRST302', 'PGRST303',
+      ].includes(failure.code);
+      keepDevSession = Boolean(savedSession) && !rejected;
+      clearPrivate({ keepDevSession });
+      if (savedSession) {
+        if (keepDevSession) {
+          error.textContent = 'Your saved session could not be restored. Reload to retry or sign in again.';
+          error.hidden = false;
+        }
+        return;
+      }
       error.textContent = failure.code === 'invalid_credentials' ? 'Incorrect email or password. Try again.' :
         failure.code === 'email_not_confirmed' ? 'Confirm your email before signing in.' :
         method === 'passkey' ? 'Passkey sign-in did not complete. Try again or use your password.' :
@@ -352,7 +397,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       if (failure.code === 'invalid_credentials') password.setAttribute('aria-invalid', 'true');
       password.focus();
     } finally {
-      releaseClient(candidate);
+      releaseClient(candidate, { signOut: !keepDevSession });
       if (request === attempt) setBusy(false);
     }
   };
@@ -387,6 +432,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   dialog.addEventListener('close', () => {
     attempt++;
     pendingController?.abort();
+    if (!unlocked) saveDevSession(null);
     setBusy(false);
     form.reset();
     clearError();
@@ -401,6 +447,8 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   });
   // Entering Collections from the footer or a shared link goes straight to login.
   lock.click();
+  const savedSession = readDevSession();
+  if (savedSession?.access_token && savedSession.refresh_token) void signIn('restore', savedSession);
 })();
 
 // Share controls copy an absolute link. They stay real anchors, so with no JS

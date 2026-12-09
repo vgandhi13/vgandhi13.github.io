@@ -9,11 +9,11 @@ export const entryCollections = [
 
 // One client per login attempt. Neither credentials nor sessions go into storage.
 // Keeping clients separate prevents a canceled login from replacing a newer one.
-export function createCollectionsClient(url, key) {
+export function createCollectionsClient(url, key, { autoRefreshToken = false } = {}) {
   return createClient(url, key, {
     auth: {
       persistSession: false,
-      autoRefreshToken: false,
+      autoRefreshToken,
       detectSessionInUrl: false,
       experimental: { passkey: true },
     },
@@ -48,13 +48,13 @@ export async function loadCollections(client, signal) {
   return content;
 }
 
-export async function closeCollectionsClient(client) {
+export async function closeCollectionsClient(client, { signOut = true } = {}) {
   if (!client) return;
   try {
     await client.removeAllChannels();
     client.realtime.disconnect();
     // Local scope signs out this session without revoking sessions on other devices.
-    await client.auth.signOut({ scope: 'local' });
+    if (signOut) await client.auth.signOut({ scope: 'local' });
   } finally {
     await client.auth.dispose();
   }

@@ -13,7 +13,6 @@ const passkeys = import.meta.env.PUBLIC_SUPABASE_PASSKEYS === 'true';
 const collections = [
   { key: 'ideas', label: 'Ideas' },
   { key: 'stories', label: 'Stories' },
-  { key: 'psychology', label: 'Psychology' },
   { key: 'neuroscience', label: 'Neuroscience' },
   { key: 'learnings', label: 'Learnings' },
   { key: 'thoughts', label: 'Thoughts' },
@@ -522,7 +521,7 @@ const collections = [
     font-size: 1.05rem;
   }
 
-  /* history, psychology, and neuroscience entries are prose, not quotations, so they get
+  /* History, Concepts, and Neuroscience entries are prose, not quotations, so they get
      ordinary body size rather than the slightly-raised pull-quote size */
   .collections .story {
     font-size: 1rem;

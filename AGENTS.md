@@ -98,25 +98,23 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   of green/blue/amber/teal and pill variants (pill rejected as too much furniture), then chose
   green for workshops; they were told green-as-success next to amber-as-caution can imply the
   workshop is the stronger result, and accepted that tradeoff.
-- **Collections** (`src/pages/collections.astro`, `/collections/`): eleven private tabs
-  (Ideas, Stories, Psychology, Neuroscience, Learnings, Thoughts, Finance, Social Sciences,
+- **Collections** (`src/pages/collections.astro`, `/collections/`): ten private tabs
+  (Ideas, Stories, Neuroscience, Learnings, Thoughts, Finance, Social Sciences,
   Philosophy, First Principles, Concepts). Content loads from Supabase only after authenticated access.
   `src/lib/collections-page.js` owns login, tabs, and shared links;
   `src/lib/collection-content.js` owns validators and card renderers. Stories combines the
   History and Inspiration source collections. Legacy `#history` and `#inspiration` open Stories,
-  `#cognitive-science` opens Psychology, `#communication` opens Learnings, and `#proverbs`
+  `#psychology` and `#cognitive-science` open Concepts with the Psychology filter,
+  `#communication` opens Learnings, and `#proverbs`
   opens Thoughts. Entry ids stay stable. Database keys and authoring are in the Supabase skill. Concepts uses
   `collection_settings.content.conceptCategories` to show filters even before entries are added.
-  While the deployed frontend predates Concepts, stage entries in the owner's
-  `collection_settings.content.concepts` array. Older clients reject unknown entry
-  collection keys. After the frontend deploys, move the staged entries to
-  `collection_entries` with collection `concepts` and remove the array in the same
-  transaction so clients never see duplicate IDs.
+  Concepts entries are stored in `collection_entries` with collection `concepts`.
 - **Collections access**: entering `/collections/` opens the login dialog immediately.
   After canceling, one click on the 🧠 heading opens it again; keyboard Enter/Space works too.
   Clicking the heading while signed in relocks. Successful login reveals the tabs
   and lock icon. Relocking clears private DOM, hides the hourglass, and signs out the
-  in-memory session. Canceling or superseding a login invalidates its pending result.
+  session. On loopback hosts in Astro dev mode, the same tab restores its session after a reload
+  from `sessionStorage`. Relocking clears the stored tokens. Canceling or superseding a login invalidates its pending result.
   The gesture is a discoverability choice, not security. Preserve password-manager hints:
   `name="password"`, `autocomplete="current-password"`, and email's username hint.
 - **Collection tabs** ship hidden and stay hidden without JS. Explicit `[hidden]` rules
@@ -323,9 +321,9 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   `prefers-reduced-motion` drops both the animation and the now-pointless pause button. Keep
   colours on theme tokens (or locally-defined `--gd-*` vars with a
   `:root[data-theme='dark']` override) so it works in both themes. Styles live in the note, not
-- **Perplexity walkthrough** in `entropy-cross-entropy-and-kl-divergence.md`: the `.ppl-demo` widget reveals each token's p and −ln p, then the average (0.779) and PPL = e^0.779 ≈ 2.18. It replaced a GIF clipped from an a16z video, which is credited in the caption. If you change a probability, recompute the −ln p values, the 9.35 sum, the average, and the result.
-
   Base.astro, so a one-off widget's CSS doesn't load on every page.
+
+- **Perplexity walkthrough** in `entropy-cross-entropy-and-kl-divergence.md`: the `.ppl-demo` widget reveals each token's p and −ln p, then the average (0.779) and PPL = e^0.779 ≈ 2.18. It replaced a GIF clipped from an a16z video, which is credited in the caption. If you change a probability, recompute the −ln p values, the 9.35 sum, the average, and the result.
 
 - **LoRA rank explorer** in `efficient-llm.md`: the inline `.lora-rank-demo` widget compares one illustrative attention or FFN projection at a time. Keep A shaped `r × input`, B shaped `output × r`, and parameter count `r(input + output)`. Its SVG shapes are schematic; controls stay hidden without JS, with a static rank-8 example visible.
 

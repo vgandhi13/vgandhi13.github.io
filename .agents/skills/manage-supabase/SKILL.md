@@ -42,7 +42,7 @@ Do not load every reference for a small content edit.
 - A publishable key can ship in the browser. A secret/service-role key, password, login token, readable collection content, and private assets must not enter tracked files, public assets, build output, or logs. Keep `.env` and `.private/` ignored.
 - MCP SQL is privileged and can bypass row-level security. Scope every content mutation to the intended owner. A successful admin query does not prove that ordinary browser access is correctly restricted.
 - Preserve stable ids and share links. Collections use shared validators, card HTML, filters, disclosures, and hourglass events after authenticated loading.
-- Sessions stay in memory. Reloading signs the user out; relocking clears private DOM and signs out the session. Canceled or superseded login attempts must not reveal content later.
+- Production sessions stay in memory, so reloads require sign-in. Loopback Astro dev tabs can restore sessions after a reload. Relocking clears private DOM and signs out the session, including clearing saved dev tokens. Canceled or superseded login attempts must not reveal content later.
 - Use existing user authorization for the requested work. This skill does not authorize unrelated publication, account access, or destructive replacement. Preserve the repository's Gemma 4 publishing restriction.
 
 ## Finish the requested scope

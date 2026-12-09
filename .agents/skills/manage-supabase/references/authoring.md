@@ -15,7 +15,7 @@ For an ordinary content request, use targeted inserts or updates through the con
 | `ideas` | Ideas; shuffled after loading |
 | `history` | Stories, with History added as a filter tag |
 | `inspiration` | Stories; defaults to Inspiration unless tagged otherwise |
-| `psychology` | Psychology |
+| `psychology` | Retired; use `concepts` with the `Psychology` tag |
 | `neuroscience` | Neuroscience |
 | `learnings` | Learnings with tag filters |
 | `thoughts` | Thoughts |
