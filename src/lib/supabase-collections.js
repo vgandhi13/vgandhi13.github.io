@@ -1,12 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { validatePrivateContent } from './collection-content.js';
 
-export const entryCollections = [
-  'philosophy', 'firstPrinciples', 'philosophyNotes', 'ideas', 'history',
-  'psychology', 'neuroscience', 'learnings', 'thoughts', 'inspiration',
-  'finance', 'social-sciences', 'concepts',
-];
-
 // One client per login attempt. Neither credentials nor sessions go into storage.
 // Keeping clients separate prevents a canceled login from replacing a newer one.
 export function createCollectionsClient(url, key, { autoRefreshToken = false } = {}) {
@@ -27,8 +21,9 @@ export async function loadCollections(client, signal) {
     .select('content').single().abortSignal(signal);
   if (error) throw error;
 
-  const content = Object.fromEntries(entryCollections.map(key => [key, []]));
-  Object.assign(content, settings.content);
+  // Entries group by their database collection key; private tab settings decide
+  // which keys appear, so this public module names none of them.
+  const collections = Object.create(null);
   const pageSize = 100;
   for (let offset = 0; ; offset += pageSize) {
     const { data: rows, error } = await client.from('collection_entries')
@@ -36,14 +31,15 @@ export async function loadCollections(client, signal) {
       .range(offset, offset + pageSize - 1).abortSignal(signal);
     if (error) throw error;
     for (const row of rows) {
-      if (!entryCollections.includes(row.collection) || row.content?.id !== row.id) {
+      if (typeof row.collection !== 'string' || row.content?.id !== row.id) {
         throw new Error('Invalid collection entry.');
       }
-      content[row.collection].push(row.content);
+      (collections[row.collection] ??= []).push(row.content);
     }
     if (rows.length < pageSize) break;
   }
   signal?.throwIfAborted();
+  const content = { settings: settings.content, collections };
   validatePrivateContent(content);
   return content;
 }

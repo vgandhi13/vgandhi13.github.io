@@ -8,30 +8,34 @@ For an ordinary content request, use targeted inserts or updates through the con
 
 ## Tables and fields
 
-`collection_entries` has `owner_id`, `id`, `collection`, `position`, and `content` JSONB. Its primary key is `(owner_id, id)`, so ids are unique across all collections for an account. `content.id` must equal the row's `id`. `position` is a nonnegative display order within the source collection.
+`collection_entries` has `owner_id`, `id`, `collection`, `position`, and `content` JSONB. Its primary key is `(owner_id, id)`, so ids are unique across all collections for an account. `content.id` must equal the row's `id`. `position` is a nonnegative display order within the source collection. `collection` is any key matching `^[A-Za-z][A-Za-z0-9-]*$`; the database checks only the format.
 
-| Database collection key | Display |
+**Tab names are private.** The repository is public, so never write a tab label, collection key, category, or alias into tracked files, commit messages, or migrations. Read them from the settings row when you need them.
+
+### Tab settings
+
+`collection_settings.content.tabs` is the ordered list of tabs. The page builds every tab and panel from it after login. Each tab is an object:
+
+| Field | Meaning |
 | --- | --- |
-| `ideas` | Ideas; shuffled after loading |
-| `history` | Stories, with History added as a filter tag |
-| `inspiration` | Stories; defaults to Inspiration unless tagged otherwise |
-| `psychology` | Retired; use `concepts` with the `Psychology` tag |
-| `neuroscience` | Neuroscience |
-| `learnings` | Learnings with tag filters |
-| `thoughts` | Thoughts |
-| `finance` | Finance |
-| `social-sciences` | Social Sciences |
-| `philosophy` | Legacy Philosophy entries |
-| `philosophyNotes` | Philosophy disclosures and subcategories |
-| `firstPrinciples` | First Principles disclosures |
+| `id` | Slug used in the URL fragment. Reserved: no entry may use it as an id. |
+| `label` | Tab and panel heading text. |
+| `description` | Optional text shown above the panel content. |
+| `entries` | Sources of entry cards, concatenated in order. A source is a collection key, or `{ collection, addTags?, defaultTags? }`: `addTags` prepends tags to every entry; `defaultTags` applies only to untagged entries. |
+| `notes` | Collection keys holding disclosure notes (`title`, `body`, ...). A key is used as entries or notes, never both. |
+| `shuffle` | Shuffle entry cards after loading. |
+| `filters` | Tag filters: `categories` (shown even when empty), `multiple` (default `true`; `false` makes selection single), `descriptions` (tag to text, shown when that tag is selected). |
+| `noteFilters` | Group notes by `subcategory`; `categories` shows a subcategory before any note uses it. |
 
-`stories` is a combined UI panel, not a database collection key. Do not merge or rename the two source collections to match it.
+A tab with both entries and notes shows entries only when there are some (or when there are no notes either). `settings.aliases` maps an old fragment to `{ tab, filter? }`, so links to renamed or merged tabs still open the right place. Alias keys are reserved like tab ids.
 
-Entries use the existing Entry fields: explicit stable `id`, `added` ISO date, `text` as a string or paragraph array, and at most one of `author`, `subject`, or `title`. Optional fields include `tags`, `note`, source attribution, image metadata, and inline SVG. A titled entry with `text: []` is a valid placeholder. Learnings subcategories are entry tags, not separate tables. Read their actual names from private data rather than putting them in public documentation.
+To add a tab, append to `tabs` (and add entries under a new collection key). To rename one, change `label` and keep `id`, so shared links survive; if `id` must change, add an alias from the old id. To remove one, delete it from `tabs`; its entries stay in the database but are not shown. Changes apply live without a deploy.
+
+Entries use the existing Entry fields: explicit stable `id`, `added` ISO date, `text` as a string or paragraph array, and at most one of `author`, `subject`, or `title`. Optional fields include `tags`, `note`, source attribution, image metadata, and inline SVG. A titled entry with `text: []` is a valid placeholder. Filter categories are entry tags, not separate tables.
 
 Notes use `id`, `title`, `added`, `body` as trusted HTML, and optional `summary`, `presentation`, or `subcategory`. An empty body is a valid placeholder. Follow the user’s content classification and AGENTS.md's writing and figure conventions.
 
-Use `validateEntries`, `validatePrinciples`, and, for a complete snapshot, `validatePrivateContent` from `src/lib/collection-content.js`. Per-entry validation does not check all database ids, so also check for an existing id and preserve reserved panel/legacy hash names.
+Use `validateEntries`, `validateNotes`, `validateTabs`, and, for a complete snapshot, `validatePrivateContent` from `src/lib/collection-content.js`. Per-entry validation does not check all database ids, so also check for an existing id and avoid tab ids and alias keys.
 
 ## Targeted edit workflow
 
@@ -45,11 +49,7 @@ There is no public browser editing interface in the current implementation. Do n
 
 ## Settings
 
-`collection_settings` has one row per `owner_id`, with a `content` JSONB object. Update only the requested key, preserving the others: `descriptions`, `learningCategories`, `thoughtCategories`, `socialScienceCategories`, `conceptCategories`, `philosophyCategories`, or `hourglass`. A Philosophy note joins a category through its `subcategory` field; `philosophyCategories` only makes a category visible while it has no notes.
-
-Populated category filters usually come from entry `tags`; the category arrays also support empty categories. Preserve Stories' source-specific tagging and the existing single-select versus multi-select filter behavior.
-
-Thoughts filter descriptions live in `collection_settings.content.thoughtCategoryDescriptions`, a map from the exact tag to plain text. The selected filter shows its description below the count; All and categories without a description hide it. Keep this copy in private settings. Changes participate in live panel refreshes.
+`collection_settings` has one row per `owner_id`, with a `content` JSONB object holding `tabs`, `aliases`, and `hourglass`. Update only the requested key or tab, preserving the rest. Use `jsonb_set` on the specific path, or rebuild the `tabs` array in SQL from its current value, rather than retyping the whole object. Preserve each tab's tag adjustments and single-select versus multi-select behavior.
 
 Hourglass settings support optional `closing` plain text, displayed beneath the prompt after a divider. Keep it in private settings; the component clears and hides it on relock.
 
@@ -68,6 +68,6 @@ Bodies, commentary, and SVG are trusted author-controlled HTML, as before migrat
 
 These commands read `.env` and optional ignored `.private/supabase-login.json` containing `email` and `password`. That login file may not exist; it was not needed for the MCP migration. Do not ask for passwords in chat. Prefer the already-connected MCP for ordinary authoring.
 
-For a restore, validate an explicitly selected snapshot with `validatePrivateContent`, reconcile newer database changes, and use the existing authenticated `replace_collection_content(entries, settings)` RPC within the user's authorized restore scope. It replaces that owner's full snapshot transactionally. The old source-directory import command was removed; backups are snapshots rather than ongoing local content sources.
+Exports are `{ settings, collections }`, where `collections` maps each collection key to its entries in order. Backups made before December 9, 2026 use an older flat shape and have no `tabs` setting. For a restore, validate an explicitly selected snapshot with `validatePrivateContent`, reconcile newer database changes, and use the existing authenticated `replace_collection_content(entries, settings)` RPC within the user's authorized restore scope. It replaces that owner's full snapshot transactionally. The old source-directory import command was removed; backups are snapshots rather than ongoing local content sources.
 
 The initial verified JSON snapshot remains under `.private/backups/`. One unmatched original image and two unmatched raw drafts were preserved separately in a source-material archive during cleanup. Treat these as backups, not active authoring inputs.

@@ -1,14 +1,21 @@
 // Shared validation and rendering for authenticated Collections content.
-const reserved = new Set(['ideas', 'stories', 'history', 'cognitive-science', 'psychology', 'neuroscience', 'communication', 'learnings', 'proverbs', 'thoughts', 'inspiration', 'finance', 'social-sciences', 'philosophy', 'first-principles', 'concepts']);
+// Tab names, collection keys, and legacy link aliases all live in private
+// settings, so nothing in this public module names a collection.
 const paragraphs = value => Array.isArray(value) ? value : [value];
+const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const collectionKey = /^[A-Za-z][A-Za-z0-9-]*$/;
+const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isText = value => typeof value === 'string' && Boolean(value.trim());
+const isTextList = value => Array.isArray(value) && value.every(isText) && new Set(value).size === value.length;
+const isTextMap = value => isObject(value) && Object.entries(value).every(([key, text]) => key.trim() && isText(text));
 
-export function validateEntries(entries) {
+export function validateEntries(entries, reserved = []) {
   if (!Array.isArray(entries)) throw new Error('The private source must be an array of entries.');
   const ids = new Set(reserved);
   for (const [index, entry] of entries.entries()) {
     const fail = message => { throw new Error(`Private entry ${index + 1}: ${message}`); };
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('expected an object.');
-    if (typeof entry.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(entry.id)) {
+    if (typeof entry.id !== 'string' || !slug.test(entry.id)) {
       fail('add an explicit id using lowercase words joined with hyphens.');
     }
     if (ids.has(entry.id)) fail('the id is duplicated or reserved for a collection.');
@@ -25,7 +32,7 @@ export function validateEntries(entries) {
     }
     if (entry.added && !/^\d{4}-\d{2}-\d{2}$/.test(entry.added)) fail('added must be an ISO date.');
     if (entry.note !== undefined && paragraphs(entry.note).some(text => typeof text !== 'string')) fail('note must contain text.');
-    if (entry.tags !== undefined && (!Array.isArray(entry.tags) || entry.tags.some(tag => typeof tag !== 'string' || !tag.trim()) || new Set(entry.tags).size !== entry.tags.length)) fail('tags must be unique nonempty strings.');
+    if (entry.tags !== undefined && !isTextList(entry.tags)) fail('tags must be unique nonempty strings.');
     if (entry.image && (typeof entry.image.src !== 'string' || typeof entry.image.alt !== 'string')) {
       fail('an image needs src and alt text.');
     }
@@ -36,13 +43,13 @@ export function validateEntries(entries) {
   }
 }
 
-export function validatePrinciples(notes) {
+export function validateNotes(notes, reserved = []) {
   if (!Array.isArray(notes)) throw new Error('Private notes must be an array.');
   const ids = new Set(reserved);
   for (const [index, note] of notes.entries()) {
     const fail = message => { throw new Error(`Private note ${index + 1}: ${message}`); };
     if (!note || typeof note !== 'object' || Array.isArray(note)) fail('expected an object.');
-    if (typeof note.id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(note.id)) {
+    if (typeof note.id !== 'string' || !slug.test(note.id)) {
       fail('add an explicit id using lowercase words joined with hyphens.');
     }
     if (ids.has(note.id)) fail('the id is duplicated or reserved for a collection.');
@@ -56,10 +63,69 @@ export function validatePrinciples(notes) {
   }
 }
 
+// A source is a collection key, or an object that also adjusts its entries' tags.
+const sourceKey = source => typeof source === 'string' ? source : source?.collection;
+
+// `settings.tabs` defines every panel in display order:
+//   { id, label, description?, entries?: [source], notes?: [key], shuffle?,
+//     filters?: { categories?, multiple?, descriptions? }, noteFilters?: { categories? } }
+// A source is a key or { collection, addTags?, defaultTags? }. `settings.aliases`
+// maps an old link fragment to { tab, filter? }.
+export function validateTabs(settings) {
+  const fail = message => { throw new Error(`Invalid private tab settings: ${message}`); };
+  const tabs = settings?.tabs;
+  if (!Array.isArray(tabs) || !tabs.length) fail('add at least one tab.');
+  const ids = new Set();
+  const roles = new Map();
+  const useAs = (key, role) => {
+    if (typeof key !== 'string' || !collectionKey.test(key)) fail('a collection key is invalid.');
+    if (roles.has(key) && roles.get(key) !== role) fail('a collection is used as both entries and notes.');
+    roles.set(key, role);
+  };
+  for (const tab of tabs) {
+    if (!isObject(tab) || typeof tab.id !== 'string' || !slug.test(tab.id)) fail('each tab needs a slug id.');
+    if (ids.has(tab.id)) fail('tab ids must be unique.');
+    ids.add(tab.id);
+    if (!isText(tab.label)) fail('each tab needs a label.');
+    if (tab.description !== undefined && !isText(tab.description)) fail('a description must be text.');
+    if (tab.shuffle !== undefined && typeof tab.shuffle !== 'boolean') fail('shuffle must be true or false.');
+    if (tab.entries === undefined && tab.notes === undefined) fail('each tab needs entries or notes.');
+    if (tab.entries !== undefined) {
+      if (!Array.isArray(tab.entries)) fail('entries must be a list of sources.');
+      for (const source of tab.entries) {
+        useAs(sourceKey(source), 'entries');
+        if (typeof source === 'object' && (Object.keys(source).some(key => !['collection', 'addTags', 'defaultTags'].includes(key)) ||
+          (source.addTags !== undefined && !isTextList(source.addTags)) ||
+          (source.defaultTags !== undefined && !isTextList(source.defaultTags)))) fail('a source has invalid tag settings.');
+      }
+    }
+    if (tab.notes !== undefined) {
+      if (!Array.isArray(tab.notes)) fail('notes must be a list of collection keys.');
+      for (const key of tab.notes) useAs(key, 'notes');
+    }
+    if (tab.filters !== undefined && (!isObject(tab.filters) ||
+      (tab.filters.categories !== undefined && !isTextList(tab.filters.categories)) ||
+      (tab.filters.multiple !== undefined && typeof tab.filters.multiple !== 'boolean') ||
+      (tab.filters.descriptions !== undefined && !isTextMap(tab.filters.descriptions)))) fail('filters are invalid.');
+    if (tab.noteFilters !== undefined && (!isObject(tab.noteFilters) ||
+      (tab.noteFilters.categories !== undefined && !isTextList(tab.noteFilters.categories)))) fail('note filters are invalid.');
+  }
+  const aliases = settings.aliases ?? {};
+  if (!isObject(aliases)) fail('aliases must be an object.');
+  for (const [key, alias] of Object.entries(aliases)) {
+    if (!slug.test(key) || ids.has(key)) fail('an alias must be a slug that is not a tab id.');
+    if (!isObject(alias) || !ids.has(alias.tab) || (alias.filter !== undefined && !isText(alias.filter))) fail('an alias must name an existing tab.');
+  }
+  return { reserved: [...ids, ...Object.keys(aliases)], roles };
+}
+
+// `content` is { settings, collections }, where `collections` maps each
+// database collection key to its entries in display order.
 export function validatePrivateContent(content) {
-  if (!content || typeof content !== 'object' || Array.isArray(content)) throw new Error('Invalid private collections.');
-  if (content.hourglass !== undefined) {
-    const value = content.hourglass;
+  if (!isObject(content) || !isObject(content.settings) || !isObject(content.collections)) throw new Error('Invalid private collections.');
+  const { settings, collections } = content;
+  if (settings.hourglass !== undefined) {
+    const value = settings.hourglass;
     if (!value || typeof value !== 'object' || Array.isArray(value) ||
       ['start', 'end', 'quote', 'author', 'authorUrl', 'prompt'].some(key => typeof value[key] !== 'string' || !value[key].trim()) ||
       !Number.isFinite(Date.parse(value.start)) || !Number.isFinite(Date.parse(value.end)) ||
@@ -68,38 +134,32 @@ export function validatePrivateContent(content) {
       throw new Error('Invalid private hourglass settings.');
     }
   }
-  for (const key of ['learningCategories', 'socialScienceCategories', 'thoughtCategories', 'conceptCategories', 'philosophyCategories']) {
-    const categories = content[key];
-    if (categories !== undefined && (!Array.isArray(categories) ||
-      categories.some(tag => typeof tag !== 'string' || !tag.trim()) ||
-      new Set(categories).size !== categories.length)) {
-      throw new Error('Invalid private collection categories.');
+  const { reserved, roles } = validateTabs(settings);
+  const ids = new Set(reserved);
+  for (const [key, role] of roles) {
+    const items = collections[key] ?? [];
+    if (role === 'notes') validateNotes(items, reserved);
+    else validateEntries(items, reserved);
+    for (const item of items) {
+      if (ids.has(item.id)) throw new Error('Private ids must be unique across all private collections.');
+      ids.add(item.id);
     }
   }
-  if (content.thoughtCategoryDescriptions !== undefined) {
-    const descriptions = content.thoughtCategoryDescriptions;
-    if (!descriptions || typeof descriptions !== 'object' || Array.isArray(descriptions) ||
-      Object.entries(descriptions).some(([tag, text]) => !tag.trim() || typeof text !== 'string' || !text.trim())) {
-      throw new Error('Invalid private thought category descriptions.');
-    }
-  }
-  validateEntries(content.philosophy);
-  validatePrinciples(content.firstPrinciples);
-  validatePrinciples(content.philosophyNotes ?? []);
-  for (const key of ['ideas', 'history', 'psychology', 'neuroscience', 'learnings', 'thoughts', 'inspiration', 'finance', 'social-sciences', 'concepts']) validateEntries(content[key] ?? []);
-  if (content.descriptions !== undefined) {
-    if (!content.descriptions || typeof content.descriptions !== 'object' || Array.isArray(content.descriptions) ||
-      Object.entries(content.descriptions).some(([key, value]) =>
-        !['ideas', 'stories', 'history', 'psychology', 'neuroscience', 'learnings', 'thoughts', 'inspiration', 'finance', 'social-sciences', 'concepts'].includes(key) || typeof value !== 'string')) {
-      throw new Error('Invalid private collection descriptions.');
-    }
-  }
-  const ids = new Set(content.philosophy.map(entry => entry.id));
-  for (const note of [...content.firstPrinciples, ...(content.philosophyNotes ?? []),
-    ...(content.ideas ?? []), ...(content.history ?? []), ...(content.psychology ?? []), ...(content.neuroscience ?? []), ...(content.learnings ?? []), ...(content.thoughts ?? []), ...(content.inspiration ?? []), ...(content.finance ?? []), ...(content['social-sciences'] ?? []), ...(content.concepts ?? [])]) {
-    if (ids.has(note.id)) throw new Error('Private ids must be unique across all private collections.');
-    ids.add(note.id);
-  }
+}
+
+// Gathers a tab's entries and notes, applying each source's tag adjustments.
+export function tabContent(tab, collections) {
+  const entries = (tab.entries ?? []).flatMap(source => {
+    const items = collections[sourceKey(source)] ?? [];
+    if (typeof source === 'string') return items;
+    return items.map(entry => {
+      const tags = source.addTags ? [...new Set([...source.addTags, ...(entry.tags ?? [])])] :
+        entry.tags?.length ? entry.tags : source.defaultTags;
+      return tags ? { ...entry, tags } : entry;
+    });
+  });
+  const notes = (tab.notes ?? []).flatMap(key => collections[key] ?? []);
+  return { entries, notes };
 }
 
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
@@ -138,9 +198,9 @@ export function renderEntries(entries, { tags = false } = {}) {
     const attribution = entry.author ? `<p class="attribution">${escape(entry.author)}${source ? `<span class="source">, ${link(source, entry.url)}</span>` : ''}${entry.paraphrased ? '<span class="paraphrased"> (paraphrased)</span>' : ''}</p>` : '';
     const note = entry.note === undefined ? '' : paragraphs(entry.note).map(text => `<p class="commentary">${text}</p>`).join('');
     const added = entry.added ? `<p class="added">Added <time datetime="${entry.added}">${addedOn(entry.added)}</time></p>` : '';
-    const label = entry.author ? `Copy a link to this idea by ${entry.author}` : entry.subject ? `Copy a link to this story about ${entry.subject}` : entry.title ? `Copy a link to ${entry.title}` : 'Copy a link to this entry';
-    const tagControls = tags && entry.tags?.length ? `<div class="learning-tags" aria-label="Entry tags">${entry.tags.map(tag => `<button type="button" class="learning-tag" data-learning-tag="${escape(tag)}" aria-pressed="false">${escape(tag)}</button>`).join('')}</div>` : '';
-    return `<li id="${entry.id}">${heading}<div class="entry-reading" id="${entry.id}-reading">${prose ? `<div class="story">${body}</div>` : `<blockquote>${body}</blockquote>`}${figures}</div>${tagControls}<div class="meta"><div class="meta-text">${attribution}${note}${added}</div>${shareControl(entry.id, label)}</div></li>`;
+    const label = entry.author ? `Copy a link to this entry by ${entry.author}` : entry.subject ? `Copy a link to this entry about ${entry.subject}` : entry.title ? `Copy a link to ${entry.title}` : 'Copy a link to this entry';
+    const tagControls = tags && entry.tags?.length ? `<div class="tag-chips" aria-label="Entry tags">${entry.tags.map(tag => `<button type="button" class="tag-chip" data-tag="${escape(tag)}" aria-pressed="false">${escape(tag)}</button>`).join('')}</div>` : '';
+    return `<li id="${entry.id}">${heading}<div class="entry-reading" id="${entry.id}-reading">${prose ? `<div class="entry-prose">${body}</div>` : `<blockquote>${body}</blockquote>`}${figures}</div>${tagControls}<div class="meta"><div class="meta-text">${attribution}${note}${added}</div>${shareControl(entry.id, label)}</div></li>`;
   }).join('')}</ul>` : '<p class="empty">Nothing here yet.</p>';
   for (const reading of template.content.querySelectorAll('.entry-reading')) {
     if (reading.textContent.trim().length <= 650) continue;
@@ -169,30 +229,26 @@ export function renderEntries(entries, { tags = false } = {}) {
   return template.content;
 }
 
-export function renderLearnings(entries, categories = []) {
-  return renderTaggedEntries(entries, categories, 'learnings');
-}
-
 export function renderTaggedEntries(entries, categories = [], label = 'entries', { multiple = true, descriptions = {} } = {}) {
   const cards = renderEntries(entries, { tags: true });
   const wrapper = document.createElement('div');
-  wrapper.className = 'learning-list';
+  wrapper.className = 'tag-list';
   const tags = [...new Set([...entries.flatMap(entry => entry.tags ?? []), ...categories])];
   const toolbar = document.createElement('div');
-  toolbar.className = 'learning-filters';
+  toolbar.className = 'tag-filters';
   toolbar.setAttribute('role', 'group');
   toolbar.setAttribute('aria-label', `Filter ${label} by tag`);
   for (const tag of ['', ...tags]) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'learning-filter';
-    button.dataset.learningTag = tag;
+    button.className = 'tag-filter';
+    button.dataset.tag = tag;
     button.textContent = tag || 'All';
     button.setAttribute('aria-pressed', String(!tag));
     toolbar.append(button);
   }
   const status = document.createElement('p');
-  status.className = 'learning-status';
+  status.className = 'tag-status';
   status.setAttribute('role', 'status');
   const description = document.createElement('p');
   description.className = 'collection-description';
@@ -214,8 +270,8 @@ export function renderTaggedEntries(entries, categories = [], label = 'entries',
       wrapper.querySelector('#' + entry.id).hidden = !visible;
       if (visible) count++;
     }
-    for (const button of wrapper.querySelectorAll('[data-learning-tag]')) {
-      const value = button.dataset.learningTag;
+    for (const button of wrapper.querySelectorAll('[data-tag]')) {
+      const value = button.dataset.tag;
       button.setAttribute('aria-pressed', String(value ? selected.has(value) : !selected.size));
     }
     status.textContent = `${count} ${count === 1 ? 'entry' : 'entries'}${selected.size ? ' tagged ' + [...selected].join(' and ') : ''}`;
@@ -223,8 +279,8 @@ export function renderTaggedEntries(entries, categories = [], label = 'entries',
     description.hidden = !description.textContent;
   };
   wrapper.addEventListener('click', event => {
-    const button = event.target.closest('button[data-learning-tag]');
-    if (button && wrapper.contains(button)) filter(button.dataset.learningTag);
+    const button = event.target.closest('button[data-tag]');
+    if (button && wrapper.contains(button)) filter(button.dataset.tag);
   });
   filter('');
   const fragment = document.createDocumentFragment();
@@ -232,7 +288,7 @@ export function renderTaggedEntries(entries, categories = [], label = 'entries',
   return fragment;
 }
 
-export function renderIdeas(entries) {
+export function renderShuffled(entries) {
   const fragment = renderEntries(entries);
   const list = fragment.querySelector('.quote-list');
   if (list) {
@@ -248,39 +304,39 @@ export function renderIdeas(entries) {
 
 // Notes are native disclosures, so opening, closing, and keyboard access need no
 // custom accordion script. The full body is trusted local HTML, never public source.
-export function renderPrinciples(notes) {
-  validatePrinciples(notes);
+export function renderNotes(notes) {
+  validateNotes(notes);
   for (const note of notes) {
     if (document.getElementById(note.id)) throw new Error('A private note id collides with the public page.');
   }
   const template = document.createElement('template');
-  template.innerHTML = notes.length ? `<div class="principle-list">${notes.map(note => `
-    <details class="principle-note" id="${note.id}">
+  template.innerHTML = notes.length ? `<div class="disclosure-list">${notes.map(note => `
+    <details class="disclosure" id="${note.id}">
       <summary>
-        <span class="principle-heading">
-          <span class="principle-title">${escape(note.title)}</span>
-          ${note.summary ? `<span class="principle-summary">${escape(note.summary)}</span>` : ''}
-          <span class="principle-date">Added <time datetime="${note.added}">${addedOn(note.added)}</time></span>
+        <span class="disclosure-heading">
+          <span class="disclosure-title">${escape(note.title)}</span>
+          ${note.summary ? `<span class="disclosure-summary">${escape(note.summary)}</span>` : ''}
+          <span class="disclosure-date">Added <time datetime="${note.added}">${addedOn(note.added)}</time></span>
         </span>
-        <span class="principle-toggle" aria-hidden="true"><span class="principle-read">Read note</span><span class="principle-close">Close note</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
+        <span class="disclosure-toggle" aria-hidden="true"><span class="disclosure-read">Read note</span><span class="disclosure-close">Close note</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></span>
       </summary>
-      <article class="principle-reading" aria-label="${escape(note.title)}">
-        <div class="principle-body">${note.body.trim() ? note.body : '<p class="principle-placeholder">No text yet.</p>'}</div>
-        <footer class="principle-footer">${shareControl(note.id, `Copy a link to ${note.title}`)}</footer>
+      <article class="disclosure-reading" aria-label="${escape(note.title)}">
+        <div class="disclosure-body">${note.body.trim() ? note.body : '<p class="disclosure-placeholder">No text yet.</p>'}</div>
+        <footer class="disclosure-footer">${shareControl(note.id, `Copy a link to ${note.title}`)}</footer>
       </article>
     </details>`).join('')}</div>` : '<p class="empty">Nothing here yet.</p>';
   return template.content;
 }
 
 // `categories` lists subcategories to show even before any note uses them.
-export function renderPhilosophyNotes(notes, categories = []) {
-  validatePrinciples(notes);
+export function renderGroupedNotes(notes, categories = []) {
+  validateNotes(notes);
   if (notes.some(note => note.presentation === 'aside')) {
-    const fragment = renderPhilosophyNotes(notes.filter(note => note.presentation !== 'aside'), categories);
+    const fragment = renderGroupedNotes(notes.filter(note => note.presentation !== 'aside'), categories);
     for (const note of notes.filter(note => note.presentation === 'aside')) {
       if (document.getElementById(note.id)) throw new Error('A private note id collides with the public page.');
       const aside = document.createElement('aside');
-      aside.className = 'philosophy-aside';
+      aside.className = 'collection-aside';
       aside.id = note.id;
       aside.setAttribute('aria-label', note.title);
       aside.innerHTML = note.body;
@@ -298,30 +354,30 @@ export function renderPhilosophyNotes(notes, categories = []) {
   const fragment = document.createDocumentFragment();
   if (!groups.size) return fragment;
   const wrapper = document.createElement('div');
-  wrapper.className = 'philosophy-notes';
+  wrapper.className = 'disclosure-groups';
   const toolbar = document.createElement('div');
-  toolbar.className = 'learning-filters';
+  toolbar.className = 'tag-filters';
   toolbar.setAttribute('role', 'group');
-  toolbar.setAttribute('aria-label', 'Filter philosophy by subcategory');
+  toolbar.setAttribute('aria-label', 'Filter notes by subcategory');
   for (const name of ['', ...groups.keys()]) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'learning-filter';
-    button.dataset.philosophyCategory = name;
+    button.className = 'tag-filter';
+    button.dataset.group = name;
     button.textContent = name || 'All';
     toolbar.append(button);
   }
   const status = document.createElement('p');
-  status.className = 'learning-status';
+  status.className = 'tag-status';
   status.setAttribute('role', 'status');
   wrapper.append(toolbar, status);
   for (const [name, entries] of groups) {
     const section = document.createElement('section');
-    section.className = 'philosophy-subcategory';
+    section.className = 'disclosure-group';
     section.dataset.subcategory = name;
     const heading = document.createElement('h3');
     heading.textContent = name;
-    section.append(heading, renderPrinciples(entries));
+    section.append(heading, renderNotes(entries));
     wrapper.append(section);
   }
   const selected = new Set();
@@ -329,19 +385,19 @@ export function renderPhilosophyNotes(notes, categories = []) {
     if (!name) selected.clear();
     else if (selected.has(name)) selected.delete(name);
     else selected.add(name);
-    for (const section of wrapper.querySelectorAll('.philosophy-subcategory')) {
+    for (const section of wrapper.querySelectorAll('.disclosure-group')) {
       section.hidden = ![...selected].every(name => section.dataset.subcategory === name);
     }
     for (const button of toolbar.querySelectorAll('button')) {
-      const value = button.dataset.philosophyCategory;
+      const value = button.dataset.group;
       button.setAttribute('aria-pressed', String(value ? selected.has(value) : !selected.size));
     }
     const count = notes.filter(note => [...selected].every(name => (note.subcategory ?? 'General') === name)).length;
     status.textContent = `${count} ${count === 1 ? 'note' : 'notes'}${selected.size ? ' in ' + [...selected].join(' and ') : ''}`;
   };
   toolbar.addEventListener('click', event => {
-    const button = event.target.closest('button[data-philosophy-category]');
-    if (button && toolbar.contains(button)) filter(button.dataset.philosophyCategory);
+    const button = event.target.closest('button[data-group]');
+    if (button && toolbar.contains(button)) filter(button.dataset.group);
   });
   filter('');
   fragment.append(wrapper);

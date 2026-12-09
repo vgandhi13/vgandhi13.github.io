@@ -98,17 +98,17 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   of green/blue/amber/teal and pill variants (pill rejected as too much furniture), then chose
   green for workshops; they were told green-as-success next to amber-as-caution can imply the
   workshop is the stronger result, and accepted that tradeoff.
-- **Collections** (`src/pages/collections.astro`, `/collections/`): ten private tabs
-  (Ideas, Stories, Neuroscience, Learnings, Thoughts, Finance, Social Sciences,
-  Philosophy, First Principles, Concepts). Content loads from Supabase only after authenticated access.
-  `src/lib/collections-page.js` owns login, tabs, and shared links;
-  `src/lib/collection-content.js` owns validators and card renderers. Stories combines the
-  History and Inspiration source collections. Legacy `#history` and `#inspiration` open Stories,
-  `#psychology` and `#cognitive-science` open Concepts with the Psychology filter,
-  `#communication` opens Learnings, and `#proverbs`
-  opens Thoughts. Entry ids stay stable. Database keys and authoring are in the Supabase skill. Concepts uses
-  `collection_settings.content.conceptCategories` to show filters even before entries are added.
-  Concepts entries are stored in `collection_entries` with collection `concepts`.
+- **Collections** (`src/pages/collections.astro`, `/collections/`): private tabs whose
+  names must never appear in public files. The repo is public, so this rule covers code,
+  comments, docs, migrations, and commit messages, as well as the built site. Tabs, their
+  database collection keys, filter categories, and legacy link aliases live in the private
+  settings row (`collection_settings.content.tabs` and `.aliases`); the page builds tabs
+  and panels only after login and removes them on relock. Refer to tabs generically (or by
+  their position) in anything committed. Content loads from Supabase only after authenticated
+  access. `src/lib/collections-page.js` owns login, tabs, and shared links;
+  `src/lib/collection-content.js` owns validators, tab content assembly, and card renderers.
+  Entry ids stay stable. The tab settings format and authoring are in the Supabase skill.
+  Earlier commits did name the tabs; the user accepted that history is not rewritten.
 - **Collections access**: entering `/collections/` opens the login dialog immediately.
   After canceling, one click on the 🧠 heading opens it again; keyboard Enter/Space works too.
   Clicking the heading while signed in relocks. Successful login reveals the tabs
@@ -117,22 +117,23 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   from `sessionStorage`. Relocking clears the stored tokens. Canceling or superseding a login invalidates its pending result.
   The gesture is a discoverability choice, not security. Preserve password-manager hints:
   `name="password"`, `autocomplete="current-password"`, and email's username hint.
-- **Collection tabs** ship hidden and stay hidden without JS. Explicit `[hidden]` rules
+- **Collection tabs** do not exist in the static HTML; without JS or login there are none. Explicit `[hidden]` rules
   override flex display. Keep one horizontally scrollable row with nonshrinking tabs; selecting
   a tab scrolls only the bar, including keyboard and shared-link navigation. Selected tabs use
   colour plus a rule, never font-weight, which changes width and reflows the bar.
 - **Collection share links** use stable explicit ids and real `<a href="#id">` controls.
   The picker opens the target panel before jumping; notes expand and collapsed entries open
-  after login. Links into a filtered-out entry reset its filter first. Legacy `/quotes/`
-  and `/ideas/` pages redirect to `/collections/` while preserving the fragment. The
+  after login. Links into a filtered-out entry reset its filter first. An alias fragment opens
+  its tab and can apply one filter. Two legacy redirect pages (`src/pages/quotes.astro` and
+  one other) send old paths to `/collections/` while preserving the fragment. The
   `.share-text` inline grid stacks a hidden “Copy link” sizer with the live label so changing
   it to “Copied” cannot shrink the control and reflow the card. Do not replace it with a
   hardcoded pixel width.
-- **Collection rendering**: Ideas shuffle after loading; other entries retain display order.
-  `author` selects a quotation, while `subject` or `title` selects prose. First Principles and
-  Philosophy notes use native `<details>`; Philosophy supports subcategory filters, taken from
-  note `subcategory` values plus `collection_settings.content.philosophyCategories`, which shows
-  a category (e.g. People) before any note uses it. Body HTML,
+- **Collection rendering**: a tab with `shuffle` shuffles after loading; other entries retain
+  display order. `author` selects a quotation, while `subject` or `title` selects prose. Notes
+  use native `<details>`; a tab with `noteFilters` groups notes by `subcategory`, and its
+  `categories` show a subcategory before any note uses it. CSS class names stay generic
+  (`tag-*`, `disclosure-*`, `collection-aside`, `entry-prose`), never named after a tab. Body HTML,
   commentary, and SVG are trusted owner-authored content; metadata is escaped. Dynamic cards
   need global CSS namespaced under `.collections`, since Astro's scoped attributes do not
   reach JS-created DOM. Use neutral source credits such as “Source: Video”, with Video linked.
@@ -400,8 +401,8 @@ changes; leave Gemma 4 work local and exclude it from those commits.
   in alt text; the newer convention is a visible `<figcaption>` (see policy-gradients note).
   User was offered the retrofit but hasn't decided.
 
-- **Philosophy asides**: notes in ignored `.private/philosophy-notes.json` may set `presentation: "aside"` to render as a smaller standalone footnote beneath the Philosophy notes, outside subcategory filters. The title becomes an accessible label; the body stays visible after unlocking. Keep the stable id and added date. Encrypt and build after edits.
+- **Note asides**: in a tab with `noteFilters`, a note may set `presentation: "aside"` to render as a smaller standalone footnote beneath the notes, outside subcategory filters. The title becomes an accessible label; the body stays visible after unlocking. Keep the stable id and added date.
 
-- **Category filter toggles**: Learnings, Finance, Social Sciences, and Philosophy subcategories support multiple selections (intersection / AND matching). Thoughts alone uses single selection via `renderTaggedEntries(..., { multiple: false })`: clicking a category replaces the previous choice; All resets the list. In the collections with multiple selections, clicking another category keeps existing selections; clicking a selected category removes it. All clears selections, and deselecting the last category returns to All. Card tags share the toggle state. Shared-link resets and relocking still clear filters.
+- **Category filter toggles**: tag filters allow multiple selections (intersection / AND matching) unless the tab sets `filters.multiple: false`, where clicking a category replaces the previous choice; All resets the list. Note subcategory filters always allow multiple selections. With multiple selections, clicking another category keeps existing selections; clicking a selected category removes it. All clears selections, and deselecting the last category returns to All. Card tags share the toggle state. Shared-link resets and relocking still clear filters.
 
 - **Long collection entries**: `renderEntries` collapses bodies over 650 visible text characters to an 11.5em preview, with a Read more/down-arrow button and Read less on expansion. Short cards stay unchanged. Attribution, tags, source, and share controls remain outside the preview. Shared links expand the target before scrolling; relock removes disclosure state with private DOM. Collapsed body links leave the Tab order until expansion. Styles are global under `.collections`.

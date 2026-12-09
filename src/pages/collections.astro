@@ -8,20 +8,6 @@ if (!supabaseUrl || !supabaseKey) throw new Error('Set PUBLIC_SUPABASE_URL and P
 if (!supabaseKey.startsWith('sb_publishable_')) throw new Error('Use a Supabase publishable key, never a secret or service role key.');
 if (!supabaseUrl.startsWith('https://') || new URL(supabaseUrl).pathname !== '/') throw new Error('Use the HTTPS Supabase project URL without a path.');
 const passkeys = import.meta.env.PUBLIC_SUPABASE_PASSKEYS === 'true';
-
-// Only public panel labels live here. Content loads from Supabase after login.
-const collections = [
-  { key: 'ideas', label: 'Ideas' },
-  { key: 'stories', label: 'Stories' },
-  { key: 'neuroscience', label: 'Neuroscience' },
-  { key: 'learnings', label: 'Learnings' },
-  { key: 'thoughts', label: 'Thoughts' },
-  { key: 'finance', label: 'Finance' },
-  { key: 'social-sciences', label: 'Social Sciences' },
-  { key: 'philosophy', label: 'Philosophy' },
-  { key: 'first-principles', label: 'First Principles' },
-  { key: 'concepts', label: 'Concepts' },
-];
 ---
 
 <Base title="🧠 · Varun Gandhi" description="Things I keep coming back to.">
@@ -29,13 +15,7 @@ const collections = [
   <LifeHourglass />
   <div class="collections" id="collections" data-supabase-url={supabaseUrl} data-supabase-key={supabaseKey} data-passkeys={passkeys ? 'true' : undefined}>
     <div class="collection-picker" hidden>
-      <div class="collection-tabs" role="tablist" aria-label="Collections">
-        {collections.map((s, i) => (
-          <button type="button" class="collection-tab" role="tab" id={`tab-${s.key}`}
-            aria-controls={`panel-${s.key}`} aria-selected={i === 0 ? 'true' : 'false'}
-            tabindex={i === 0 ? 0 : -1} data-target={`panel-${s.key}`} hidden>{s.label}</button>
-        ))}
-      </div>
+      <div class="collection-tabs" role="tablist" aria-label="Collections"></div>
       <button type="button" class="collection-lock" aria-label="Unlock private collections"
         aria-haspopup="dialog" aria-controls="collection-unlock" title="Unlock private collections" hidden>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -44,13 +24,7 @@ const collections = [
         </svg>
       </button>
     </div>
-    {collections.map(s => (
-      <section class="collection-panel" id={`panel-${s.key}`} role="tabpanel"
-        aria-labelledby={`tab-${s.key}`} data-locked="true" hidden>
-        <h2 class="collection-heading">{s.label}</h2>
-        <div id={`${s.key}-content`} data-private-content></div>
-      </section>
-    ))}
+    <div class="collection-panels"></div>
     <dialog class="collection-dialog" id="collection-unlock" aria-labelledby="collection-unlock-title">
       <form class="collection-unlock-form">
         <h2 id="collection-unlock-title">Private</h2>
@@ -76,7 +50,7 @@ const collections = [
   </script>
 </Base>
 
-<style>
+<style is:global>
   #collections-title {
     appearance: none;
     font: inherit;
@@ -91,7 +65,9 @@ const collections = [
     outline-offset: 4px;
   }
   .collection-lock[hidden] { display: none; }
-  /* The picker and private panels remain hidden until authenticated loading. */
+  /* Tabs and panels are created from private settings after authenticated loading,
+     so tab names never appear in the public page. Styles here are global because
+     Astro's scoped attributes do not reach JS-created DOM. */
   .collection-picker {
     display: flex;
     align-items: flex-start;
@@ -296,14 +272,14 @@ const collections = [
     transform: rotate(180deg);
   }
 
-  .collections .learning-filters,
-  .collections .learning-tags {
+  .collections .tag-filters,
+  .collections .tag-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  .collections .learning-filter,
-  .collections .learning-tag {
+  .collections .tag-filter,
+  .collections .tag-chip {
     font: inherit;
     font-size: 0.85rem;
     border: 1px solid var(--border);
@@ -313,33 +289,33 @@ const collections = [
     padding: 0.25rem 0.6rem;
     cursor: pointer;
   }
-  .collections .learning-filter[aria-pressed='true'],
-  .collections .learning-tag[aria-pressed='true'] {
+  .collections .tag-filter[aria-pressed='true'],
+  .collections .tag-chip[aria-pressed='true'] {
     color: var(--link);
     border-color: var(--link);
     background: var(--surface);
   }
-  .collections .learning-filter:focus-visible,
-  .collections .learning-tag:focus-visible {
+  .collections .tag-filter:focus-visible,
+  .collections .tag-chip:focus-visible {
     outline: 2px solid var(--link);
     outline-offset: 3px;
   }
-  .collections .learning-tags { margin-top: 1rem; }
-  .collections .learning-status {
+  .collections .tag-chips { margin-top: 1rem; }
+  .collections .tag-status {
     color: var(--text-muted);
     font-size: 0.85rem;
     margin: 0.5rem 0 1.25rem;
   }
   .collections .quote-list > li[hidden] { display: none; }
-  .collections .philosophy-subcategory[hidden] { display: none; }
+  .collections .disclosure-group[hidden] { display: none; }
   .collections .collection-description {
     color: var(--text-muted);
     margin: 0 0 1.25rem;
   }
 
-  /* First Principles reads as a notebook, not a list of quotations. Native
+  /* Note collections read as a notebook, not a list of quotations. Native
      disclosures expand each title into a full reading surface. */
-  .collections .philosophy-aside {
+  .collections .collection-aside {
     margin-top: 2rem;
     padding-top: 1rem;
     border-top: 1px solid var(--border);
@@ -348,7 +324,7 @@ const collections = [
     line-height: 1.7;
   }
 
-  .collections .philosophy-aside blockquote {
+  .collections .collection-aside blockquote {
     margin: 0;
     padding: 0;
     border: 0;
@@ -356,7 +332,7 @@ const collections = [
     color: inherit;
   }
 
-  .collections .principle-note {
+  .collections .disclosure {
     margin-bottom: 1rem;
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -365,7 +341,7 @@ const collections = [
     overflow-wrap: anywhere;
   }
 
-  .collections .principle-note > summary {
+  .collections .disclosure > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -376,29 +352,29 @@ const collections = [
     border-radius: 7px;
   }
 
-  .collections .principle-note > summary::-webkit-details-marker {
+  .collections .disclosure > summary::-webkit-details-marker {
     display: none;
   }
 
-  .collections .principle-note > summary:hover {
+  .collections .disclosure > summary:hover {
     background: var(--surface);
   }
 
-  .collections .principle-note > summary:focus-visible {
+  .collections .disclosure > summary:focus-visible {
     outline: 2px solid var(--link);
     outline-offset: 3px;
   }
 
-  .collections .principle-note[open] > summary {
+  .collections .disclosure[open] > summary {
     border-bottom: 1px solid var(--border);
     border-radius: 7px 7px 0 0;
   }
 
-  .collections .principle-heading {
+  .collections .disclosure-heading {
     min-width: 0;
   }
 
-  .collections .principle-title {
+  .collections .disclosure-title {
     display: block;
     font-size: 1.15rem;
     font-weight: 600;
@@ -406,21 +382,21 @@ const collections = [
     line-height: 1.35;
   }
 
-  .collections .principle-summary {
+  .collections .disclosure-summary {
     display: block;
     margin-top: 0.45rem;
     font-size: 0.9rem;
     color: var(--text-muted);
   }
 
-  .collections .principle-date {
+  .collections .disclosure-date {
     display: block;
     margin-top: 0.45rem;
     font-size: 0.75rem;
     color: var(--text-muted);
   }
 
-  .collections .principle-toggle {
+  .collections .disclosure-toggle {
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -429,41 +405,41 @@ const collections = [
     color: var(--text-muted);
   }
 
-  .collections .principle-toggle svg {
+  .collections .disclosure-toggle svg {
     flex-shrink: 0;
   }
 
-  .collections .principle-close,
-  .collections .principle-note[open] .principle-read {
+  .collections .disclosure-close,
+  .collections .disclosure[open] .disclosure-read {
     display: none;
   }
 
-  .collections .principle-note[open] .principle-close {
+  .collections .disclosure[open] .disclosure-close {
     display: inline;
   }
 
-  .collections .principle-note[open] .principle-toggle svg {
+  .collections .disclosure[open] .disclosure-toggle svg {
     transform: rotate(90deg);
   }
 
-  .collections .principle-reading {
+  .collections .disclosure-reading {
     padding: 1.5rem;
   }
 
-  .collections .principle-body > :first-child {
+  .collections .disclosure-body > :first-child {
     margin-top: 0;
   }
 
-  .collections .principle-body > :last-child {
+  .collections .disclosure-body > :last-child {
     margin-bottom: 0;
   }
 
-  .collections .principle-placeholder {
+  .collections .disclosure-placeholder {
     color: var(--text-muted);
     font-style: italic;
   }
 
-  .collections .principle-footer {
+  .collections .disclosure-footer {
     display: flex;
     justify-content: flex-end;
     margin-top: 1.5rem;
@@ -472,8 +448,8 @@ const collections = [
   }
 
   @media (max-width: 480px) {
-    .collections .principle-note > summary,
-    .collections .principle-reading {
+    .collections .disclosure > summary,
+    .collections .disclosure-reading {
       padding: 1.1rem;
     }
   }
@@ -521,23 +497,23 @@ const collections = [
     font-size: 1.05rem;
   }
 
-  /* History, Concepts, and Neuroscience entries are prose, not quotations, so they get
+  /* Entries with a subject or title are prose, not quotations, so they get
      ordinary body size rather than the slightly-raised pull-quote size */
-  .collections .story {
+  .collections .entry-prose {
     font-size: 1rem;
   }
 
   .collections .quote-list blockquote p,
-  .collections .story p {
+  .collections .entry-prose p {
     margin: 0 0 0.9rem;
   }
 
   .collections .quote-list blockquote p:last-child,
-  .collections .story p:last-child {
+  .collections .entry-prose p:last-child {
     margin-bottom: 0;
   }
 
-  /* the story subject or concept title. It sits above the body, where an idea's
+  /* the subject or title of a prose entry. It sits above the body, where a quote's
      attribution sits below, because this is a heading rather than a speaker. */
   .collections .subject {
     margin: 0 0 0.75rem;

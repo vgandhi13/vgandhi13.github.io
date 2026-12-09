@@ -14,11 +14,9 @@ create policy "Members can see their own membership" on public.collection_member
 create table public.collection_entries (
   owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   id text not null check (id ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
-  collection text not null check (collection in (
-    'philosophy', 'firstPrinciples', 'philosophyNotes', 'ideas', 'history',
-    'psychology', 'neuroscience', 'learnings', 'thoughts', 'inspiration',
-    'finance', 'social-sciences'
-  )),
+  -- The applied version listed fixed collection keys here. The list was removed
+  -- from this file; 20261209204825 replaced it with a format check.
+  collection text not null check (collection ~ '^[A-Za-z][A-Za-z0-9-]*$'),
   position integer not null check (position >= 0),
   content jsonb not null check (
     jsonb_typeof(content) = 'object' and content ? 'id' and content->>'id' = id

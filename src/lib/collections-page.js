@@ -1,12 +1,15 @@
-import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings, renderTaggedEntries, renderIdeas } from './collection-content.js';
+import { renderEntries, renderNotes, renderGroupedNotes, renderTaggedEntries, renderShuffled, tabContent } from './collection-content.js';
 
-// Mount collection panels only after authenticated loading.
+// Tabs and panels are built from private settings after authenticated loading,
+// so the public page and this script never name a collection.
 (() => {
   const root = document.getElementById('collections');
   const bar = root && root.querySelector('.collection-tabs');
   if (!bar) return;
-  const tabs = [...bar.querySelectorAll('.collection-tab')];
-  const panels = [...root.querySelectorAll('.collection-panel')];
+  const panelHost = root.querySelector('.collection-panels');
+  let tabs = [];
+  let panels = [];
+  let aliases = {};
   const picker = root.querySelector('.collection-picker');
   const lock = root.querySelector('.collection-lock');
   const dialog = root.querySelector('.collection-dialog');
@@ -45,16 +48,14 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   };
   const error = dialog.querySelector('.collection-unlock-error');
   const submit = form.querySelector('[type="submit"]');
-  const privateContents = [...root.querySelectorAll('[data-private-content]')];
+  const contentOf = panel => panel.querySelector('[data-private-content]');
   let unlocked = false;
   let unlocking = false;
   let attempt = 0;
-  if (tabs.length < 2) return;
 
-  const isLocked = (panel) => panel.dataset.locked === 'true' && !unlocked;
   const select = (panelId, focus) => {
     const target = panels.find((panel) => panel.id === panelId);
-    if (!target || isLocked(target)) return;
+    if (!target || !unlocked) return;
     for (const tab of tabs) {
       const on = tab.dataset.target === panelId;
       tab.setAttribute('aria-selected', String(on));
@@ -70,19 +71,73 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     for (const panel of panels) panel.hidden = panel.id !== panelId;
   };
 
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => select(tab.dataset.target));
-    tab.addEventListener('keydown', (event) => {
-      const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-      if (!step && event.key !== 'Home' && event.key !== 'End') return;
-      event.preventDefault();
-      const visible = tabs.filter((item) => !item.hidden);
-      const index = visible.indexOf(tab);
-      const next = event.key === 'Home' ? visible[0] : event.key === 'End' ? visible.at(-1) :
-        visible[(index + step + visible.length) % visible.length];
-      select(next.dataset.target, true);
-    });
-  }
+  bar.addEventListener('click', event => {
+    const tab = event.target.closest('.collection-tab');
+    if (tab) select(tab.dataset.target);
+  });
+  bar.addEventListener('keydown', (event) => {
+    const tab = event.target.closest('.collection-tab');
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!tab || (!step && event.key !== 'Home' && event.key !== 'End')) return;
+    event.preventDefault();
+    const index = tabs.indexOf(tab);
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) :
+      tabs[(index + step + tabs.length) % tabs.length];
+    select(next.dataset.target, true);
+  });
+
+  // Element ids use a colon, which entry slugs cannot contain, so a panel can
+  // never collide with an entry's share link.
+  const syncPanels = defs => {
+    const oldPanels = new Map(panels.map(panel => [panel.dataset.tab, panel]));
+    const oldTabs = new Map(tabs.map(tab => [tab.dataset.target, tab]));
+    const nextPanels = [];
+    const nextTabs = [];
+    for (const def of defs) {
+      const panelId = 'collection-panel:' + def.id;
+      let panel = oldPanels.get(def.id);
+      let tab = oldTabs.get(panelId);
+      if (!panel) {
+        panel = document.createElement('section');
+        panel.className = 'collection-panel';
+        panel.id = panelId;
+        panel.dataset.tab = def.id;
+        panel.setAttribute('role', 'tabpanel');
+        panel.setAttribute('aria-labelledby', 'collection-tab:' + def.id);
+        panel.hidden = true;
+        const heading = document.createElement('h2');
+        heading.className = 'collection-heading';
+        const content = document.createElement('div');
+        content.dataset.privateContent = '';
+        panel.append(heading, content);
+        tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'collection-tab';
+        tab.id = 'collection-tab:' + def.id;
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-controls', panelId);
+        tab.setAttribute('aria-selected', 'false');
+        tab.tabIndex = -1;
+        tab.dataset.target = panelId;
+      }
+      panel.querySelector('.collection-heading').textContent = def.label;
+      tab.textContent = def.label;
+      oldPanels.delete(def.id);
+      nextPanels.push(panel);
+      nextTabs.push(tab);
+    }
+    for (const panel of oldPanels.values()) {
+      for (const share of panel.querySelectorAll('.share')) clearTimeout(share.resetTimer);
+    }
+    bar.replaceChildren(...nextTabs);
+    panelHost.replaceChildren(...nextPanels);
+    tabs = nextTabs;
+    panels = nextPanels;
+    if (unlocked) {
+      lock.setAttribute('aria-controls', panels.map(panel => panel.id).join(' '));
+      if (!panels.some(panel => !panel.hidden)) select(panels[0].id);
+    }
+  };
 
   root.classList.add('is-interactive');
   picker.hidden = true;
@@ -93,38 +148,34 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
   const hashEntry = () => {
     try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
   };
-  const isPsychologyHash = entry => entry === 'psychology' || entry === 'cognitive-science';
+  // Old fragments (renamed or merged tabs) resolve through private aliases.
   const hashPanel = () => {
     const entry = hashEntry();
-    const hash = isPsychologyHash(entry) ? 'concepts' :
-      entry === 'communication' ? 'learnings' :
-      entry === 'proverbs' ? 'thoughts' :
-      entry === 'history' || entry === 'inspiration' ? 'stories' : entry;
-    return panels.find((panel) => panel.id === 'panel-' + hash) ||
-      (hash ? document.getElementById(hash)?.closest('.collection-panel') : null);
+    if (!entry) return null;
+    const tab = Object.hasOwn(aliases, entry) ? aliases[entry].tab : entry;
+    return panels.find((panel) => panel.dataset.tab === tab) ||
+      document.getElementById(entry)?.closest('.collection-panel');
   };
   const openHashPanel = () => {
     const target = hashPanel();
-    select(target && !isLocked(target) ? target.id : panels[0].id);
+    if (panels.length) select(target ? target.id : panels[0].id);
   };
   const jumpToEntry = () => {
-    const collectionHash = hashEntry();
-    if (isPsychologyHash(collectionHash)) {
-      root.querySelector('#concepts-content .learning-filter[data-learning-tag="Psychology"][aria-pressed="false"]')?.click();
-    }
-    if (collectionHash === 'history' || collectionHash === 'inspiration') {
-      const filter = collectionHash === 'history' ? 'History' : 'Inspiration';
-      root.querySelector(`#stories-content [data-learning-tag="${filter}"]`)?.click();
+    const alias = Object.hasOwn(aliases, hashEntry()) ? aliases[hashEntry()] : null;
+    if (alias?.filter) {
+      const panel = panels.find(panel => panel.dataset.tab === alias.tab);
+      [...(panel?.querySelectorAll('.tag-filter[aria-pressed="false"]') ?? [])]
+        .find(button => button.dataset.tag === alias.filter)?.click();
     }
     const entry = document.getElementById(hashEntry());
-    if (entry?.hidden && entry.closest('.learning-list')) {
-      entry.closest('.learning-list').querySelector('.learning-filter[data-learning-tag=""]').click();
+    if (entry?.hidden && entry.closest('.tag-list')) {
+      entry.closest('.tag-list').querySelector('.tag-filter[data-tag=""]').click();
     }
-    if (entry?.closest('.philosophy-subcategory')?.hidden) {
-      root.querySelector('#philosophy-content [data-philosophy-category=""]').click();
+    if (entry?.closest('.disclosure-group')?.hidden) {
+      entry.closest('.disclosure-groups').querySelector('[data-group=""]').click();
     }
     if (entry?.closest('.collection-panel')?.hidden === false) {
-      if (entry.matches('.principle-note')) entry.open = true;
+      if (entry.matches('.disclosure')) entry.open = true;
       entry.querySelector('.entry-read-more[aria-expanded="false"]')?.click();
       entry.scrollIntoView({ block: 'center' });
     }
@@ -154,15 +205,17 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     stopSavingSession = undefined;
     if (!keepDevSession) saveDevSession(null);
     renderedContent = undefined;
+    aliases = {};
     document.dispatchEvent(new Event('collections:lock'));
     registerController?.abort();
     if (account) account.hidden = true;
     if (passkeyRegister) passkeyRegister.disabled = false;
     if (passkeyStatus) { passkeyStatus.textContent = ''; passkeyStatus.hidden = true; }
-    for (const content of privateContents) {
-      for (const share of content.querySelectorAll('.share')) clearTimeout(share.resetTimer);
-      content.replaceChildren();
-    }
+    for (const share of panelHost.querySelectorAll('.share')) clearTimeout(share.resetTimer);
+    bar.replaceChildren();
+    panelHost.replaceChildren();
+    tabs = [];
+    panels = [];
   };
   lock.addEventListener('click', () => {
     if (!unlocked) {
@@ -171,22 +224,14 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       dialog.showModal();
       return;
     }
-    const current = panels.find((panel) => !panel.hidden);
-    const privateHash = hashPanel()?.dataset.locked === 'true';
     unlocked = false;
     pendingController?.abort();
     releaseClient(activeClient);
     activeClient = undefined;
     picker.hidden = true;
     clearPrivate();
-    for (const panel of panels) panel.hidden = true;
-    for (const tab of tabs) {
-      if (document.getElementById(tab.dataset.target).dataset.locked === 'true') tab.hidden = true;
-    }
-    select(current && !isLocked(current) ? current.id : panels[0].id);
-    if (privateHash) {
-      window.history.replaceState(null, '', location.pathname + location.search);
-    }
+    // Every fragment on this page points at private content.
+    if (location.hash) window.history.replaceState(null, '', location.pathname + location.search);
     lock.setAttribute('aria-label', 'Unlock private collections');
     lock.setAttribute('title', 'Unlock private collections');
     lock.setAttribute('aria-haspopup', 'dialog');
@@ -198,19 +243,42 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     if (dialog.open) return;
     lock.click();
   });
+  const renderTab = (def, collections) => {
+    const { entries, notes } = tabContent(def, collections);
+    const fragment = document.createDocumentFragment();
+    if (def.filters) {
+      fragment.append(renderTaggedEntries(entries, def.filters.categories ?? [], def.label.toLowerCase(), {
+        multiple: def.filters.multiple ?? true, descriptions: def.filters.descriptions ?? {},
+      }));
+    } else if (entries.length || !notes.length) {
+      fragment.append(def.shuffle ? renderShuffled(entries) : renderEntries(entries));
+    }
+    if (def.notes) fragment.append(def.noteFilters ? renderGroupedNotes(notes, def.noteFilters.categories ?? []) : renderNotes(notes));
+    if (def.description) {
+      const description = document.createElement('p');
+      description.className = 'collection-description';
+      description.textContent = def.description;
+      fragment.prepend(description);
+    }
+    return fragment;
+  };
   const mountContent = content => {
-    const old = new Map(privateContents.map(container => [container, {
-      nodes: [...container.childNodes],
-      filters: [...container.querySelectorAll('.learning-filter[aria-pressed="true"]')]
-        .map(button => ({ tag: button.dataset.learningTag, category: button.dataset.philosophyCategory })),
-      open: [...container.querySelectorAll('details[open]')].map(node => node.id),
-      expanded: [...container.querySelectorAll('.entry-read-more[aria-expanded="true"]')].map(node => node.getAttribute('aria-controls')),
-    }]));
+    const defs = content.settings.tabs;
+    const old = new Map(panels.map(panel => {
+      const container = contentOf(panel);
+      return [panel.dataset.tab, {
+        nodes: [...container.childNodes],
+        filters: [...container.querySelectorAll('.tag-filter[aria-pressed="true"]')]
+          .map(button => ({ tag: button.dataset.tag, group: button.dataset.group })),
+        open: [...container.querySelectorAll('details[open]')].map(node => node.id),
+        expanded: [...container.querySelectorAll('.entry-read-more[aria-expanded="true"]')].map(node => node.getAttribute('aria-controls')),
+      }];
+    }));
     const active = document.activeElement;
     const activeId = active?.id;
-    const activeTag = active?.dataset.learningTag;
-    const activeCategory = active?.dataset.philosophyCategory;
-    const activeContainer = active?.closest('[data-private-content]');
+    const activeTag = active?.dataset.tag;
+    const activeGroup = active?.dataset.group;
+    const activeTab = active?.closest('.collection-panel')?.dataset.tab;
     const activeEntryId = active?.closest('li[id], details[id]')?.id;
     const activeControl = active?.matches('.entry-read-more') ? '.entry-read-more' :
       active?.matches('.share') ? '.share' : active?.matches('summary') ? 'summary' : null;
@@ -220,94 +288,54 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
     const anchorId = anchor?.id;
     const anchorTop = anchor?.getBoundingClientRect().top;
     const scrollY = window.scrollY;
-    const signatures = {
-      'philosophy-content': [content.philosophy, content.philosophyNotes, content.philosophyCategories],
-      'first-principles-content': content.firstPrinciples,
-      ...Object.fromEntries(['ideas', 'stories', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => [key + '-content', [
-        key === 'stories' ? [content.history, content.inspiration] : content[key],
-        content.descriptions?.[key],
-        key === 'thoughts' ? content.thoughtCategoryDescriptions : null,
-        key === 'learnings' ? content.learningCategories :
-          key === 'thoughts' ? content.thoughtCategories :
-          key === 'social-sciences' ? content.socialScienceCategories :
-          key === 'concepts' ? content.conceptCategories : null,
-      ]])),
-    };
-    const next = Object.fromEntries(Object.entries(signatures).map(([key, value]) => [key, JSON.stringify(value)]));
-    for (const container of privateContents) container.replaceChildren();
+    const next = Object.fromEntries(defs.map(def => [def.id, JSON.stringify([def, tabContent(def, content.collections)])]));
+    for (const panel of panels) contentOf(panel).replaceChildren();
+    let rendered;
     try {
       // Render all before mounting any: an invalid collection fails closed.
-      const philosophy = content.philosophy.length || !content.philosophyNotes?.length ?
-        renderEntries(content.philosophy) : document.createDocumentFragment();
-      const principles = renderPrinciples(content.firstPrinciples);
-      philosophy.append(renderPhilosophyNotes(content.philosophyNotes ?? [], content.philosophyCategories ?? []));
-      const stories = [
-        ...(content.history ?? []).map(entry => ({
-          ...entry,
-          tags: ['History', ...(entry.tags ?? [])],
-        })),
-        ...(content.inspiration ?? []).map(entry => ({
-          ...entry,
-          tags: entry.tags?.length ? entry.tags : ['Inspiration'],
-        })),
-      ];
-      const renderContent = { ...content, stories };
-      const otherCollections = ['ideas', 'stories', 'neuroscience', 'learnings', 'thoughts', 'finance', 'social-sciences', 'concepts'].map(key => {
-        const fragment = key === 'stories' ? renderTaggedEntries(renderContent[key], ['History', 'Inspiration', 'Entrepreneurship', 'AI'], 'stories', { multiple: false }) :
-          key === 'learnings' ? renderLearnings(renderContent[key] ?? [], content.learningCategories ?? []) :
-          key === 'thoughts' ? renderTaggedEntries(renderContent[key] ?? [], content.thoughtCategories ?? [], 'thoughts', { multiple: false, descriptions: content.thoughtCategoryDescriptions ?? {} }) :
-          key === 'social-sciences' ? renderTaggedEntries(renderContent[key] ?? [], content.socialScienceCategories ?? [], 'social sciences') :
-          key === 'concepts' ? renderTaggedEntries(renderContent[key] ?? [], content.conceptCategories ?? [], 'concepts') :
-          key === 'finance' ? renderTaggedEntries(renderContent[key] ?? [], [], 'finance') :
-          key === 'ideas' ? renderIdeas(renderContent[key] ?? []) : renderEntries(renderContent[key] ?? []);
-        if (content.descriptions?.[key]) {
-          const description = document.createElement('p');
-          description.className = 'collection-description';
-          description.textContent = content.descriptions[key];
-          fragment.prepend(description);
-        }
-        return [key, fragment];
-      });
-      root.querySelector('#philosophy-content').replaceChildren(philosophy);
-      root.querySelector('#first-principles-content').replaceChildren(principles);
-      for (const [key, fragment] of otherCollections) {
-        root.querySelector('#' + key + '-content').replaceChildren(fragment);
-      }
-
-      for (const [container, state] of old) {
-        if (renderedContent?.[container.id] === next[container.id]) {
-          container.replaceChildren(...state.nodes);
-          continue;
-        }
-        for (const share of state.nodes.flatMap(node => [...(node.querySelectorAll?.('.share') ?? [])])) clearTimeout(share.resetTimer);
-        for (const { tag, category } of state.filters) {
-          const button = [...container.querySelectorAll('.learning-filter, [data-philosophy-category]')]
-            .find(button => tag ? button.dataset.learningTag === tag : category ? button.dataset.philosophyCategory === category : false);
-          button?.click();
-        }
-        for (const id of state.open) {
-          const details = document.getElementById(id);
-          if (details?.matches('details')) details.open = true;
-        }
-        for (const id of state.expanded) {
-          const button = [...container.querySelectorAll('.entry-read-more')].find(button => button.getAttribute('aria-controls') === id);
-          if (button?.getAttribute('aria-expanded') === 'false') button.click();
-        }
-      }
-      renderedContent = next;
-      if (activeContainer && document.activeElement !== active) {
-        const target = activeId ? document.getElementById(activeId) : activeEntryId && activeControl ?
-          document.getElementById(activeEntryId)?.querySelector(activeControl) : [...activeContainer.querySelectorAll('button')].find(button =>
-          activeTag !== undefined ? button.dataset.learningTag === activeTag : activeCategory !== undefined && button.dataset.philosophyCategory === activeCategory);
-        target?.focus({ preventScroll: true });
-      }
-      if (unlocked) {
-        const newAnchor = anchorId && document.getElementById(anchorId);
-        window.scrollTo({ top: newAnchor ? scrollY + newAnchor.getBoundingClientRect().top - anchorTop : scrollY, behavior: 'instant' });
-      }
+      rendered = defs.map(def => [def.id, renderTab(def, content.collections)]);
     } catch (failure) {
-      for (const [container, state] of old) container.replaceChildren(...state.nodes);
+      for (const panel of panels) contentOf(panel).replaceChildren(...old.get(panel.dataset.tab).nodes);
       throw failure;
+    }
+    aliases = content.settings.aliases ?? {};
+    syncPanels(defs);
+    for (const [id, fragment] of rendered) {
+      const panel = panels.find(panel => panel.dataset.tab === id);
+      const state = old.get(id);
+      const container = contentOf(panel);
+      if (state && renderedContent?.[id] === next[id]) {
+        container.replaceChildren(...state.nodes);
+        continue;
+      }
+      container.replaceChildren(fragment);
+      if (!state) continue;
+      for (const share of state.nodes.flatMap(node => [...(node.querySelectorAll?.('.share') ?? [])])) clearTimeout(share.resetTimer);
+      for (const { tag, group } of state.filters) {
+        const button = [...container.querySelectorAll('.tag-filter')]
+          .find(button => tag ? button.dataset.tag === tag : group ? button.dataset.group === group : false);
+        button?.click();
+      }
+      for (const id of state.open) {
+        const details = document.getElementById(id);
+        if (details?.matches('details')) details.open = true;
+      }
+      for (const id of state.expanded) {
+        const button = [...container.querySelectorAll('.entry-read-more')].find(button => button.getAttribute('aria-controls') === id);
+        if (button?.getAttribute('aria-expanded') === 'false') button.click();
+      }
+    }
+    renderedContent = next;
+    if (activeTab && document.activeElement !== active) {
+      const panel = panels.find(panel => panel.dataset.tab === activeTab);
+      const target = activeId ? document.getElementById(activeId) : activeEntryId && activeControl ?
+        document.getElementById(activeEntryId)?.querySelector(activeControl) : [...(panel?.querySelectorAll('button') ?? [])].find(button =>
+        activeTag !== undefined ? button.dataset.tag === activeTag : activeGroup !== undefined && button.dataset.group === activeGroup);
+      target?.focus({ preventScroll: true });
+    }
+    if (unlocked) {
+      const newAnchor = anchorId && document.getElementById(anchorId);
+      window.scrollTo({ top: newAnchor ? scrollY + newAnchor.getBoundingClientRect().top - anchorTop : scrollY, behavior: 'instant' });
     }
   };
   const signIn = async (method = 'password', savedSession) => {
@@ -345,17 +373,16 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       candidate = undefined;
       unlocked = true;
       if (account) account.hidden = !passkeysAvailable;
-      document.dispatchEvent(new CustomEvent('collections:unlock', { detail: content.hourglass }));
+      document.dispatchEvent(new CustomEvent('collections:unlock', { detail: content.settings.hourglass }));
       picker.hidden = false;
-      for (const tab of tabs) tab.hidden = false;
       dialog.close();
       lock.setAttribute('aria-label', 'Lock private collections');
       lock.setAttribute('title', 'Lock private collections');
       lock.removeAttribute('aria-haspopup');
-      lock.setAttribute('aria-controls', panels.filter(panel => panel.dataset.locked === 'true').map(panel => panel.id).join(' '));
+      lock.setAttribute('aria-controls', panels.map(panel => panel.id).join(' '));
       lock.hidden = false;
       const target = hashPanel();
-      select(target?.dataset.locked === 'true' ? target.id : 'panel-ideas', true);
+      select(target ? target.id : panels[0].id, true);
       jumpToEntry();
       const client = activeClient;
       if (devSessionKey) {
@@ -367,7 +394,7 @@ import { renderEntries, renderPrinciples, renderPhilosophyNotes, renderLearnings
       stopWatching = watchCollections(client, fresh => {
         if (!unlocked || activeClient !== client) return;
         mountContent(fresh);
-        document.dispatchEvent(new CustomEvent('collections:unlock', { detail: fresh.hourglass }));
+        document.dispatchEvent(new CustomEvent('collections:unlock', { detail: fresh.settings.hourglass }));
       }, () => {
         if (unlocked && activeClient === client) lock.click();
       });

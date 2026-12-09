@@ -1,7 +1,7 @@
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCollectionsClient, closeCollectionsClient, entryCollections, loadCollections } from '../src/lib/supabase-collections.js';
+import { createCollectionsClient, closeCollectionsClient, loadCollections } from '../src/lib/supabase-collections.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const command = process.argv[2];
@@ -28,7 +28,7 @@ try {
   if (error) throw error;
   const signal = AbortSignal.timeout(120_000);
   const content = await loadCollections(client, signal);
-  const count = entryCollections.reduce((sum, key) => sum + content[key].length, 0);
+  const count = Object.values(content.collections).reduce((sum, items) => sum + items.length, 0);
   if (command === 'export') {
     const path = resolve(root, '.private/backups', `supabase-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
     await mkdir(dirname(path), { recursive: true });
