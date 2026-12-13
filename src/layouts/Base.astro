@@ -61,6 +61,11 @@ const current = (prefix: string) => (path.startsWith(prefix) ? 'page' : undefine
     </main>
 
     <footer class="site-footer">
+      <p class="footer-quote">
+        “You insist that there is something a machine cannot do. If you tell me precisely what a
+        machine cannot do, then I can always make a machine which will just do that.”
+        <span class="footer-quote-author">John von Neumann</span>
+      </p>
       <p>© {new Date().getFullYear()} Varun Gandhi</p>
       <span class="footer-links">
         <a href="/me/" class="footer-quiet">me</a>
@@ -435,7 +440,28 @@ const current = (prefix: string) => (path.startsWith(prefix) ? 'page' : undefine
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+  }
+
+  /* Full-width first row of the footer; the copyright and links wrap beneath it. */
+  .footer-quote {
+    flex-basis: 100%;
+    margin: 0 0 0.25rem;
+    font-style: italic;
+  }
+
+  /* Epigraph-style attribution: right-aligned, with the dash added in CSS (as in the
+     Collections cards) rather than typed into the text. */
+  .footer-quote-author {
+    display: block;
+    text-align: right;
+    font-style: normal;
+    margin-top: 0.15rem;
+  }
+
+  .footer-quote-author::before {
+    content: '\2014\00a0';
   }
 
   /* Deliberately understated: reads as footer text until hovered. */
