@@ -326,6 +326,8 @@ changes; leave Gemma 4 work local and exclude it from those commits.
 
 - **Perplexity walkthrough** in `entropy-cross-entropy-and-kl-divergence.md`: the `.ppl-demo` widget reveals each token's p and −ln p, then the average (0.779) and PPL = e^0.779 ≈ 2.18. It replaced a GIF clipped from an a16z video, which is credited in the caption. If you change a probability, recompute the −ln p values, the 9.35 sum, the average, and the result.
 
+- **Live ReLU training demo** in `deep-learning.md`: the `.nn-demo` widget trains a 1-input MLP (`y = c + sum v_i ReLU(w_i x + b_i)`, full-batch Adam, lr 0.003, one step per frame, stops at 3000 steps) on `sin(1.6x)`, drawing the network diagram and the fit each frame via `innerHTML`. Hover uses event delegation on the SVGs because the nodes are rebuilt every frame. The static no-JS markup is a pre-trained 8-unit net (seed 4) rendered by the same draw functions in Node. If you change the drawing or training code, regenerate that markup rather than hand-editing it: copy the note's `<script>` body to a scratch file and `require` it (it exports its functions via `module.exports` when `document` is undefined). Autoplay waits for `IntersectionObserver` and is skipped under reduced motion.
+
 - **LoRA rank explorer** in `efficient-llm.md`: the inline `.lora-rank-demo` widget compares one illustrative attention or FFN projection at a time. Keep A shaped `r × input`, B shaped `output × r`, and parameter count `r(input + output)`. Its SVG shapes are schematic; controls stay hidden without JS, with a static rank-8 example visible.
 
 - **Tabbed code blocks** (`.code-tabs` in the PPO section of `rl-for-llms.md`): keep code in
